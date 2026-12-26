@@ -1,16 +1,22 @@
 {
   "expo": {
-    "name": "mers-app",
+    "name": "MERS",
     "slug": "mers-app",
+    "owner": "admin_mers",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/mers-logo.png",
     "scheme": "mersapp",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/mers-logo.png"
+      "icon": "./assets/images/mers-logo.png",
+      "bundleIdentifier": "com.adminmers.mersapp",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.adminmers.mersapp",
       "adaptiveIcon": {
         "backgroundColor": "#050B16",
         "foregroundImage": "./assets/images/mers-logo.png"
@@ -39,11 +45,29 @@
           "defaultChannel": "cultos"
         }
       ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permite que MERS acceda a tus fotos para elegir una imagen en la aplicación.",
+          "cameraPermission": "Permite que MERS use la cámara para tomar una foto en la aplicación.",
+          "microphonePermission": false
+        }
+      ],
       "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "2c111afd-d479-4681-881f-aad12607d1f3"
+      }
     }
   }
 }
