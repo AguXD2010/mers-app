@@ -18,7 +18,7 @@
     "android": {
       "package": "com.adminmers.mersapp",
       "adaptiveIcon": {
-        "backgroundColor": "#050B16",
+        "backgroundColor": "#111112",
         "foregroundImage": "./assets/images/mers-logo.png"
       },
       "predictiveBackGestureEnabled": false
@@ -32,7 +32,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#050B16",
+          "backgroundColor": "#111112",
           "image": "./assets/images/mers-logo.png",
           "imageWidth": 140
         }
@@ -41,7 +41,7 @@
         "expo-notifications",
         {
           "icon": "./assets/images/mers-dove-notification.png",
-          "color": "#E5B654",
+          "color": "#C4AA72",
           "defaultChannel": "cultos"
         }
       ],
