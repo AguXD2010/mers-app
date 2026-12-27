@@ -1,0 +1,411 @@
+import { Ionicons } from "@expo/vector-icons";
+import React, { useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useMers } from "../context/MersContext";
+import type { LanguageCode } from "../i18n/translations";
+import { GlassCard, ScalePressable, isDarkColor, withAlpha } from "./MersMotion";
+
+export type StaffRole = "moderator" | "pastor" | "admin";
+
+export type BroadcastTopicId =
+  | "anuncio"
+  | "cambio_horario"
+  | "transmision"
+  | "evento"
+  | "urgente";
+
+interface BroadcastTopicMeta {
+  id: BroadcastTopicId;
+  icon: React.ComponentProps<typeof Ionicons>["name"];
+  labels: Record<LanguageCode, string>;
+}
+
+export const BROADCAST_TOPICS: BroadcastTopicMeta[] = [
+  {
+    id: "anuncio",
+    icon: "megaphone-outline",
+    labels: {
+      es: "Anuncio",
+      en: "Announcement",
+      pt: "Anúncio",
+      fr: "Annonce",
+    },
+  },
+  {
+    id: "cambio_horario",
+    icon: "time-outline",
+    labels: {
+      es: "Cambio de horario",
+      en: "Schedule change",
+      pt: "Mudança de horário",
+      fr: "Changement d'horaire",
+    },
+  },
+  {
+    id: "transmision",
+    icon: "radio-outline",
+    labels: {
+      es: "Transmisión",
+      en: "Livestream",
+      pt: "Transmissão",
+      fr: "Diffusion",
+    },
+  },
+  {
+    id: "evento",
+    icon: "calendar-outline",
+    labels: {
+      es: "Evento",
+      en: "Event",
+      pt: "Evento",
+      fr: "Événement",
+    },
+  },
+  {
+    id: "urgente",
+    icon: "alert-circle-outline",
+    labels: {
+      es: "Urgente",
+      en: "Urgent",
+      pt: "Urgente",
+      fr: "Urgent",
+    },
+  },
+];
+
+const COPY: Record<
+  LanguageCode,
+  {
+    sectionTitle: string;
+    sectionHint: string;
+    topicLabel: string;
+    titlePlaceholder: string;
+    bodyPlaceholder: string;
+    publishBtn: string;
+    sentFeedback: string;
+  }
+> = {
+  es: {
+    sectionTitle: "Canal de difusión",
+    sectionHint: "Solo visible para pastores, moderadores y administradores",
+    topicLabel: "Motivo del aviso",
+    titlePlaceholder: "Título breve del aviso",
+    bodyPlaceholder: "Escribe el mensaje para la comunidad...",
+    publishBtn: "Publicar en difusión",
+    sentFeedback: "Aviso enviado",
+  },
+  en: {
+    sectionTitle: "Broadcast channel",
+    sectionHint: "Visible only to pastors, moderators, and admins",
+    topicLabel: "Notice topic",
+    titlePlaceholder: "Short notice title",
+    bodyPlaceholder: "Write the message for the community...",
+    publishBtn: "Publish broadcast",
+    sentFeedback: "Notice sent",
+  },
+  pt: {
+    sectionTitle: "Canal de transmissão",
+    sectionHint: "Visível apenas para pastores, moderadores e administradores",
+    topicLabel: "Motivo do aviso",
+    titlePlaceholder: "Título curto do aviso",
+    bodyPlaceholder: "Escreva a mensagem para a comunidade...",
+    publishBtn: "Publicar aviso",
+    sentFeedback: "Aviso enviado",
+  },
+  fr: {
+    sectionTitle: "Canal de diffusion",
+    sectionHint: "Visible uniquement par pasteurs, modérateurs et admins",
+    topicLabel: "Sujet de l'avis",
+    titlePlaceholder: "Titre court de l'avis",
+    bodyPlaceholder: "Écrivez le message pour la communauté...",
+    publishBtn: "Publier l'annonce",
+    sentFeedback: "Avis envoyé",
+  },
+};
+
+function normalizeStaffRole(role: unknown): StaffRole | null {
+  if (typeof role !== "string") return null;
+  const r = role.trim().toLowerCase();
+  if (r === "admin" || r === "administrator" || r === "administrador") {
+    return "admin";
+  }
+  if (r === "pastor" || r === "pastora") return "pastor";
+  if (r === "moderator" || r === "moderador" || r === "mod") {
+    return "moderator";
+  }
+  return null;
+}
+
+export interface BroadcastSubmitPayload {
+  topic: BroadcastTopicId;
+  title: string;
+  body: string;
+  authorRole: StaffRole;
+}
+
+interface BroadcastComposerCardProps {
+  onPublish: (payload: BroadcastSubmitPayload) => Promise<boolean> | boolean;
+}
+
+export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps) {
+  const {
+    theme,
+    language,
+    scFont,
+    scSpace,
+    currentAccount,
+    isModerator,
+    isPastor,
+  } = useMers();
+  const isDark = isDarkColor(theme.bg);
+  const c = COPY[language];
+
+  const normalizedRole = normalizeStaffRole(currentAccount?.role);
+  const hasAccess =
+    normalizedRole !== null || Boolean(isModerator) || Boolean(isPastor);
+  const authorRole: StaffRole =
+    normalizedRole ?? (isPastor ? "pastor" : "moderator");
+
+  const [topic, setTopic] = useState<BroadcastTopicId>("anuncio");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  if (!hasAccess) return null;
+
+  const glassControlBg = withAlpha(theme.surfaceAlt, isDark ? 0.54 : 0.72);
+  const glassControlBorder = withAlpha(isDark ? "#FFFFFF" : "#18181B", 0.14);
+
+  const handleSubmit = async () => {
+    const cleanTitle = title.trim();
+    const cleanBody = body.trim();
+    if (!cleanBody || submitting) return;
+
+    setSubmitting(true);
+    try {
+      const ok = await onPublish({
+        topic,
+        title:
+          cleanTitle ||
+          BROADCAST_TOPICS.find((item) => item.id === topic)?.labels[language] ||
+          "Aviso",
+        body: cleanBody,
+        authorRole,
+      });
+      if (ok) {
+        setTitle("");
+        setBody("");
+        setSent(true);
+        setTimeout(() => setSent(false), 1800);
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <GlassCard
+      radius={20}
+      isDark={isDark}
+      surfaceColor={theme.surface}
+      borderColor={withAlpha(theme.primary, 0.42)}
+      intensity={34}
+      contentStyle={{ padding: scSpace(15), gap: scSpace(11) }}
+    >
+      <View style={styles.header}>
+        <View
+          style={[
+            styles.iconWrap,
+            {
+              backgroundColor: withAlpha(theme.primary, 0.15),
+              borderColor: withAlpha(theme.primary, 0.35),
+            },
+          ]}
+        >
+          <Ionicons name="megaphone-outline" size={16} color={theme.primary} />
+        </View>
+        <View style={styles.flexOne}>
+          <Text
+            style={[
+              styles.title,
+              { color: theme.text, fontSize: scFont(15) },
+            ]}
+          >
+            {c.sectionTitle}
+          </Text>
+          <Text
+            style={[
+              styles.hint,
+              { color: theme.textMuted, fontSize: scFont(11.5) },
+            ]}
+          >
+            {c.sectionHint}
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ gap: scSpace(6) }}>
+        <Text
+          style={[
+            styles.label,
+            { color: theme.textSoft, fontSize: scFont(12) },
+          ]}
+        >
+          {c.topicLabel}
+        </Text>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {BROADCAST_TOPICS.map((item) => {
+            const active = topic === item.id;
+            return (
+              <ScalePressable
+                key={item.id}
+                onPress={() => setTopic(item.id)}
+                style={[
+                  styles.chip,
+                  {
+                    backgroundColor: active ? theme.primary : glassControlBg,
+                    borderColor: active ? theme.primary : glassControlBorder,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={item.icon}
+                  size={13}
+                  color={active ? theme.primaryText : theme.textSoft}
+                />
+                <Text
+                  style={[
+                    styles.chipText,
+                    {
+                      color: active ? theme.primaryText : theme.textSoft,
+                      fontSize: scFont(12),
+                    },
+                  ]}
+                >
+                  {item.labels[language]}
+                </Text>
+              </ScalePressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      <TextInput
+        value={title}
+        onChangeText={setTitle}
+        placeholder={c.titlePlaceholder}
+        placeholderTextColor={theme.textMuted}
+        style={[
+          styles.input,
+          {
+            color: theme.text,
+            backgroundColor: glassControlBg,
+            borderColor: glassControlBorder,
+            fontSize: scFont(13.5),
+          },
+        ]}
+      />
+
+      <TextInput
+        value={body}
+        onChangeText={setBody}
+        placeholder={c.bodyPlaceholder}
+        placeholderTextColor={theme.textMuted}
+        multiline
+        numberOfLines={3}
+        style={[
+          styles.input,
+          styles.textArea,
+          {
+            color: theme.text,
+            backgroundColor: glassControlBg,
+            borderColor: glassControlBorder,
+            fontSize: scFont(13.5),
+          },
+        ]}
+      />
+
+      <ScalePressable
+        onPress={handleSubmit}
+        disabled={!body.trim() || submitting}
+        style={[
+          styles.submitBtn,
+          {
+            backgroundColor: sent ? theme.secondary : theme.primary,
+            opacity: !body.trim() || submitting ? 0.55 : 1,
+          },
+        ]}
+      >
+        <Ionicons
+          name={sent ? "checkmark-circle-outline" : "send-outline"}
+          size={16}
+          color={theme.primaryText}
+        />
+        <Text
+          style={[
+            styles.submitText,
+            { color: theme.primaryText, fontSize: scFont(13.5) },
+          ]}
+        >
+          {sent ? c.sentFeedback : c.publishBtn}
+        </Text>
+      </ScalePressable>
+    </GlassCard>
+  );
+}
+
+const styles = StyleSheet.create({
+  flexOne: { flex: 1 },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  iconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  title: { fontWeight: "800" },
+  hint: { marginTop: 1 },
+  label: { fontWeight: "700" },
+  chipsRow: { gap: 8, paddingRight: 4 },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+  },
+  chipText: { fontWeight: "700" },
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  textArea: {
+    minHeight: 82,
+    textAlignVertical: "top",
+  },
+  submitBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
+  submitText: { fontWeight: "800" },
+});

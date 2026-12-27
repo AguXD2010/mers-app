@@ -48,6 +48,15 @@ export interface ScheduleItem {
   streamTime?: string;
 }
 
+export interface TransferDetails {
+  bank: string;
+  accountType: string;
+  accountNumber: string;
+  rut: string;
+  holder: string;
+  email: string;
+}
+
 export interface CommunityComment {
   id: string;
   authorId: string;
@@ -105,6 +114,16 @@ export const CHURCH_INFO = {
       streamTime: '20:00 h',
     },
   ] as ScheduleItem[],
+};
+
+/** Completa estos datos con la cuenta oficial de MERS antes de publicar. */
+export const TRANSFER_DETAILS: TransferDetails = {
+  bank: 'Completa el banco',
+  accountType: 'Cuenta Vista / Corriente',
+  accountNumber: '0000000000',
+  rut: '00.000.000-0',
+  holder: CHURCH_INFO.fullName,
+  email: 'ofrendas@mers.cl',
 };
 
 export const YOUTUBE_CHANNEL_ID = 'UCKSBvrHxhx7sM9ggestb9Yw';

@@ -13,6 +13,61 @@ import {
 
 const PARTICLE_ANGLES = [0, 60, 120, 180, 240, 300];
 
+function isGrayscaleColor(color: string): boolean {
+  const trimmed = color.trim();
+  let r: number | null = null;
+  let g: number | null = null;
+  let b: number | null = null;
+
+  if (trimmed.startsWith('#')) {
+    const hex = trimmed.slice(1);
+    if (hex.length === 3) {
+      r = parseInt(hex[0] + hex[0], 16);
+      g = parseInt(hex[1] + hex[1], 16);
+      b = parseInt(hex[2] + hex[2], 16);
+    } else if (hex.length === 6 || hex.length === 8) {
+      r = parseInt(hex.slice(0, 2), 16);
+      g = parseInt(hex.slice(2, 4), 16);
+      b = parseInt(hex.slice(4, 6), 16);
+    }
+  } else {
+    const rgbMatch = trimmed.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i);
+    if (rgbMatch) {
+      r = Number(rgbMatch[1]);
+      g = Number(rgbMatch[2]);
+      b = Number(rgbMatch[3]);
+    }
+  }
+
+  if (
+    r === null ||
+    g === null ||
+    b === null ||
+    Number.isNaN(r) ||
+    Number.isNaN(g) ||
+    Number.isNaN(b)
+  ) {
+    return false;
+  }
+
+  return Math.max(r, g, b) - Math.min(r, g, b) <= 14;
+}
+
+function resolveReactionColor(
+  activeIcon: keyof typeof Ionicons.glyphMap,
+  activeColor: string
+): string {
+  if (!isGrayscaleColor(activeColor)) return activeColor;
+  const name = String(activeIcon);
+  if (name.includes('heart')) return '#EF4444';
+  if (name.includes('star')) return '#F59E0B';
+  if (name.includes('bookmark')) return '#3B82F6';
+  if (name.includes('thumbs-up')) return '#3B82F6';
+  if (name.includes('flame')) return '#F97316';
+  if (name.includes('sparkles') || name.includes('happy')) return '#F59E0B';
+  return activeColor;
+}
+
 interface ReactionBurstProps {
   active: boolean;
   onPress: () => void;
@@ -43,6 +98,7 @@ export function ReactionBurst({
   const scale = useRef(new Animated.Value(1)).current;
   const burst = useRef(new Animated.Value(0)).current;
   const prevActive = useRef(active);
+  const resolvedActiveColor = resolveReactionColor(activeIcon, activeColor);
 
   const runBurst = () => {
     burst.setValue(0);
@@ -117,7 +173,7 @@ export function ReactionBurst({
               width: ringSize,
               height: ringSize,
               borderRadius: ringSize / 2,
-              borderColor: activeColor,
+              borderColor: resolvedActiveColor,
               opacity: burst.interpolate({
                 inputRange: [0, 0.15, 1],
                 outputRange: [0, 0.9, 0],
@@ -146,7 +202,7 @@ export function ReactionBurst({
               style={[
                 styles.particle,
                 {
-                  backgroundColor: activeColor,
+                  backgroundColor: resolvedActiveColor,
                   opacity: burst.interpolate({
                     inputRange: [0, 0.1, 0.75, 1],
                     outputRange: [0, 1, 0.85, 0],
@@ -181,7 +237,7 @@ export function ReactionBurst({
           <Ionicons
             name={active ? activeIcon : inactiveIcon}
             size={size}
-            color={active ? activeColor : inactiveColor}
+            color={active ? resolvedActiveColor : inactiveColor}
           />
         </Animated.View>
       </View>
@@ -190,7 +246,7 @@ export function ReactionBurst({
         <Text
           style={[
             styles.label,
-            { color: labelColor ?? (active ? activeColor : inactiveColor) },
+            { color: labelColor ?? (active ? resolvedActiveColor : inactiveColor) },
           ]}
         >
           {label ?? count}

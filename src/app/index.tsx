@@ -1,3 +1,4 @@
+// src/app/index.tsx (sin cambios respecto al bloque de donaciones: se mantiene limpio)
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
@@ -21,6 +22,7 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { LatestInstagramCard } from "../components/LatestInstagramCard";
 import {
   FadeSlideIn,
   FloatingOrb,
@@ -51,6 +53,21 @@ import {
 } from "../services/weeklyScheduleStore";
 
 const MERS_LOGO = require("../../assets/images/mers-logo.png");
+
+const CONTACT_PHONE_DISPLAY = "+56 9 8388 4362";
+const CONTACT_PHONE_TEL = "tel:+56983884362";
+const CONTACT_WHATSAPP_URL = "https://wa.me/56983884362";
+const CONTACT_WHATSAPP_SCHEME = "whatsapp://send?phone=56983884362";
+
+const CONTACT_COPY: Record<
+  LanguageCode,
+  { label: string; call: string; whatsapp: string }
+> = {
+  es: { label: "Contáctanos", call: "Llamar", whatsapp: "WhatsApp" },
+  en: { label: "Contact us", call: "Call", whatsapp: "WhatsApp" },
+  pt: { label: "Fale conosco", call: "Ligar", whatsapp: "WhatsApp" },
+  fr: { label: "Contactez-nous", call: "Appeler", whatsapp: "WhatsApp" },
+};
 
 const LIVE_UI_COPY: Record<
   LanguageCode,
@@ -103,7 +120,8 @@ const VERSE_STATUS_COPY: Record<
     loading: "Cargando versículo…",
     retry: "Reintentar",
     parseError: (ref) => `Formato de referencia no reconocido: "${ref}".`,
-    notFoundError: (ref) => `No se encontró el versículo "${ref}" en el capítulo.`,
+    notFoundError: (ref) =>
+      `No se encontró el versículo "${ref}" en el capítulo.`,
     emptyError: (ref) => `La API no devolvió versículos para "${ref}".`,
     networkError: "Sin conexión con esBiblia.net o tiempo de espera agotado.",
   },
@@ -166,7 +184,18 @@ export default function HomeScreen() {
   const isDark = isDarkColor(theme.bg);
   const bottomClearance = getFloatingTabClearance(insets.bottom, scSpace);
   const glassControlBg = withAlpha(theme.surfaceAlt, isDark ? 0.54 : 0.72);
-  const glassControlBorder = withAlpha("#FFFFFF", isDark ? 0.14 : 0.44);
+  const glassControlBorder = withAlpha(isDark ? "#FFFFFF" : "#18181B", 0.14);
+  const subtlePillBg = withAlpha(
+    isDark ? "#FFFFFF" : "#18181B",
+    isDark ? 0.08 : 0.06,
+  );
+  const subtlePillBorder = withAlpha(
+    isDark ? "#FFFFFF" : "#18181B",
+    isDark ? 0.2 : 0.14,
+  );
+  const modalBackdropColor = isDark ? "rgba(0,0,0,0.6)" : "rgba(0,0,0,0.35)";
+  const likeColor = isDark ? "#F87171" : "#EF4444";
+  const likeTextColor = isDark ? "#F87171" : "#DC2626";
 
   const canManageSchedule = isModerator || isPastor;
   const { activities: weeklyActivities } = useWeeklyActivities();
@@ -183,6 +212,18 @@ export default function HomeScreen() {
       await Linking.openURL(url);
     } catch {
       Alert.alert(t.common.openErrorTitle, t.common.openErrorMsg);
+    }
+  };
+
+  const openWhatsAppContact = async () => {
+    try {
+      await Linking.openURL(CONTACT_WHATSAPP_URL);
+    } catch {
+      try {
+        await Linking.openURL(CONTACT_WHATSAPP_SCHEME);
+      } catch {
+        Alert.alert(t.common.openErrorTitle, t.common.openErrorMsg);
+      }
     }
   };
 
@@ -255,8 +296,6 @@ export default function HomeScreen() {
     version: "rvr",
     spanishVersionLabel: dailyVerse.version,
     allowSpanishFallback: true,
-    // Cuando agregues textos por idioma en mersData.ts:
-    // localizedTexts: dailyVerse.localizedTexts,
   });
 
   const encodedAddress = encodeURIComponent(CHURCH_INFO.address);
@@ -332,7 +371,7 @@ export default function HomeScreen() {
               style={{ top: -55, right: -40 }}
             />
             <FloatingOrb
-              color="rgba(229, 182, 84, 0.16)"
+              color={withAlpha(theme.textMuted, isDark ? 0.1 : 0.12)}
               size={110}
               duration={5200}
               style={{ bottom: -45, left: -30 }}
@@ -343,12 +382,8 @@ export default function HomeScreen() {
                 style={[
                   styles.livePill,
                   {
-                    backgroundColor: isLive
-                      ? theme.liveSoft
-                      : withAlpha("#FFFFFF", isDark ? 0.08 : 0.45),
-                    borderColor: isLive
-                      ? theme.live
-                      : withAlpha("#FFFFFF", isDark ? 0.2 : 0.55),
+                    backgroundColor: isLive ? theme.liveSoft : subtlePillBg,
+                    borderColor: isLive ? theme.live : subtlePillBorder,
                   },
                 ]}
               >
@@ -362,7 +397,11 @@ export default function HomeScreen() {
                   style={[
                     styles.livePillText,
                     {
-                      color: isLive ? "#FECACA" : theme.primary,
+                      color: isLive
+                        ? isDark
+                          ? "#FECACA"
+                          : "#B91C1C"
+                        : theme.primary,
                       fontSize: scFont(10),
                     },
                   ]}
@@ -376,8 +415,11 @@ export default function HomeScreen() {
                 style={[
                   styles.langBtn,
                   {
-                    backgroundColor: withAlpha("#FFFFFF", isDark ? 0.1 : 0.48),
-                    borderColor: withAlpha("#FFFFFF", isDark ? 0.2 : 0.55),
+                    backgroundColor: withAlpha(
+                      isDark ? "#FFFFFF" : "#18181B",
+                      isDark ? 0.1 : 0.06,
+                    ),
+                    borderColor: subtlePillBorder,
                   },
                 ]}
               >
@@ -835,10 +877,10 @@ export default function HomeScreen() {
                   styles.iconChip,
                   {
                     backgroundColor: verseLiked
-                      ? "rgba(248, 113, 113, 0.18)"
-                      : withAlpha("#FFFFFF", isDark ? 0.08 : 0.45),
+                      ? withAlpha(likeColor, isDark ? 0.18 : 0.1)
+                      : subtlePillBg,
                     borderColor: verseLiked
-                      ? "rgba(248, 113, 113, 0.55)"
+                      ? withAlpha(likeColor, 0.5)
                       : glassControlBorder,
                     paddingVertical: scSpace(3),
                     paddingHorizontal: scSpace(9),
@@ -852,7 +894,7 @@ export default function HomeScreen() {
                   }
                   activeIcon="heart"
                   inactiveIcon="heart-outline"
-                  activeColor="#F87171"
+                  activeColor={likeColor}
                   inactiveColor={theme.textSoft}
                   size={Math.round(scFont(15))}
                   label={verseLiked ? t.home.liked : t.home.like}
@@ -865,10 +907,10 @@ export default function HomeScreen() {
                   styles.iconChip,
                   {
                     backgroundColor: verseFav
-                      ? "rgba(251, 191, 36, 0.18)"
-                      : withAlpha("#FFFFFF", isDark ? 0.08 : 0.45),
+                      ? withAlpha(theme.primary, isDark ? 0.16 : 0.1)
+                      : subtlePillBg,
                     borderColor: verseFav
-                      ? "rgba(251, 191, 36, 0.55)"
+                      ? withAlpha(theme.primary, isDark ? 0.48 : 0.36)
                       : glassControlBorder,
                     paddingVertical: scSpace(3),
                     paddingHorizontal: scSpace(9),
@@ -1004,11 +1046,11 @@ export default function HomeScreen() {
                     }
                     activeIcon="heart"
                     inactiveIcon="heart-outline"
-                    activeColor="#F87171"
+                    activeColor={likeColor}
                     inactiveColor={theme.textMuted}
                     size={Math.round(scFont(17))}
                     count={post.likes}
-                    labelColor={liked ? "#F87171" : theme.textMuted}
+                    labelColor={liked ? likeTextColor : theme.textMuted}
                   />
                 </View>
               </GlassCard>
@@ -1064,7 +1106,10 @@ export default function HomeScreen() {
                   >
                     <Image
                       source={{ uri: video.thumbnail }}
-                      style={styles.thumbnail}
+                      style={[
+                        styles.thumbnail,
+                        { backgroundColor: isDark ? "#18181A" : "#E5E5E7" },
+                      ]}
                     />
                     {video.duration ? (
                       <View style={styles.durationBadge}>
@@ -1119,7 +1164,7 @@ export default function HomeScreen() {
                           }
                           activeIcon="heart"
                           inactiveIcon="heart-outline"
-                          activeColor="#F87171"
+                          activeColor={likeColor}
                           inactiveColor={theme.textMuted}
                           size={Math.round(scFont(18))}
                         />
@@ -1141,6 +1186,11 @@ export default function HomeScreen() {
               );
             })}
           </ScrollView>
+        </FadeSlideIn>
+
+        {/* Última publicación de Instagram */}
+        <FadeSlideIn delay={260} style={styles.section}>
+          <LatestInstagramCard />
         </FadeSlideIn>
 
         {/* Horarios */}
@@ -1539,6 +1589,75 @@ export default function HomeScreen() {
             ))}
           </View>
         </FadeSlideIn>
+
+        {/* Contacto al pie */}
+        <FadeSlideIn delay={360}>
+          <View style={styles.contactFooter}>
+            <Text
+              style={[
+                styles.contactLabel,
+                { color: theme.textMuted, fontSize: scFont(12) },
+              ]}
+            >
+              {CONTACT_COPY[language].label}
+            </Text>
+            <Text
+              style={[
+                styles.contactPhoneText,
+                { color: theme.textSoft, fontSize: scFont(13) },
+              ]}
+            >
+              {CONTACT_PHONE_DISPLAY}
+            </Text>
+            <View style={styles.contactRow}>
+              <Pressable
+                onPress={() => openUrl(CONTACT_PHONE_TEL)}
+                hitSlop={6}
+                accessibilityLabel={CONTACT_COPY[language].call}
+                style={[
+                  styles.contactActionBtn,
+                  {
+                    backgroundColor: glassControlBg,
+                    borderColor: glassControlBorder,
+                  },
+                ]}
+              >
+                <Ionicons name="call" size={18} color={theme.primary} />
+                <Text
+                  style={[
+                    styles.contactActionText,
+                    { color: theme.text, fontSize: scFont(13) },
+                  ]}
+                >
+                  {CONTACT_COPY[language].call}
+                </Text>
+              </Pressable>
+
+              <Pressable
+                onPress={openWhatsAppContact}
+                hitSlop={6}
+                accessibilityLabel={CONTACT_COPY[language].whatsapp}
+                style={[
+                  styles.contactActionBtn,
+                  {
+                    backgroundColor: withAlpha("#25D366", isDark ? 0.16 : 0.12),
+                    borderColor: withAlpha("#25D366", 0.45),
+                  },
+                ]}
+              >
+                <Ionicons name="logo-whatsapp" size={20} color="#25D366" />
+                <Text
+                  style={[
+                    styles.contactActionText,
+                    { color: theme.text, fontSize: scFont(13) },
+                  ]}
+                >
+                  {CONTACT_COPY[language].whatsapp}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </FadeSlideIn>
       </ScrollView>
 
       {/* Modal flotante de vidrio: idioma */}
@@ -1549,7 +1668,7 @@ export default function HomeScreen() {
         onRequestClose={() => setLangModalOpen(false)}
       >
         <Pressable
-          style={styles.backdrop}
+          style={[styles.backdrop, { backgroundColor: modalBackdropColor }]}
           onPress={() => setLangModalOpen(false)}
         >
           <Pressable onPress={() => undefined}>
@@ -1577,7 +1696,7 @@ export default function HomeScreen() {
                       {
                         backgroundColor: active
                           ? theme.secondarySoft
-                          : withAlpha("#FFFFFF", isDark ? 0.07 : 0.45),
+                          : glassControlBg,
                         borderWidth: 1,
                         borderColor: active
                           ? theme.secondary
@@ -1641,7 +1760,7 @@ export default function HomeScreen() {
         onRequestClose={() => setDirectionsOpen(false)}
       >
         <Pressable
-          style={styles.backdrop}
+          style={[styles.backdrop, { backgroundColor: modalBackdropColor }]}
           onPress={() => setDirectionsOpen(false)}
         >
           <Pressable onPress={() => undefined}>
@@ -1672,7 +1791,7 @@ export default function HomeScreen() {
                 style={[
                   styles.sheetBtn,
                   {
-                    backgroundColor: withAlpha("#FFFFFF", isDark ? 0.07 : 0.45),
+                    backgroundColor: glassControlBg,
                     borderWidth: 1,
                     borderColor: glassControlBorder,
                   },
@@ -1693,7 +1812,7 @@ export default function HomeScreen() {
                 style={[
                   styles.sheetBtn,
                   {
-                    backgroundColor: withAlpha("#FFFFFF", isDark ? 0.07 : 0.45),
+                    backgroundColor: glassControlBg,
                     borderWidth: 1,
                     borderColor: glassControlBorder,
                   },
@@ -1715,10 +1834,7 @@ export default function HomeScreen() {
                   style={[
                     styles.sheetBtn,
                     {
-                      backgroundColor: withAlpha(
-                        "#FFFFFF",
-                        isDark ? 0.07 : 0.45,
-                      ),
+                      backgroundColor: glassControlBg,
                       borderWidth: 1,
                       borderColor: glassControlBorder,
                     },
@@ -1814,7 +1930,7 @@ const styles = StyleSheet.create({
     width: "100%",
     height: "100%",
     borderRadius: 15,
-    backgroundColor: "#0F172A",
+    backgroundColor: "#141415",
   },
   eyebrow: { fontWeight: "800", letterSpacing: 2.2 },
   title: { fontWeight: "800", marginTop: 1 },
@@ -2017,7 +2133,7 @@ const styles = StyleSheet.create({
   thumbnail: {
     width: "100%",
     aspectRatio: 16 / 9,
-    backgroundColor: "#111827",
+    backgroundColor: "#18181A",
   },
   durationBadge: {
     position: "absolute",
@@ -2105,9 +2221,41 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   socialName: { fontWeight: "700" },
+  contactFooter: {
+    alignItems: "center",
+    gap: 4,
+    paddingTop: 6,
+    paddingBottom: 2,
+  },
+  contactLabel: {
+    fontWeight: "600",
+    letterSpacing: 0.3,
+  },
+  contactPhoneText: {
+    fontWeight: "700",
+  },
+  contactRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    flexWrap: "wrap",
+    gap: 10,
+    marginTop: 4,
+  },
+  contactActionBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  contactActionText: {
+    fontWeight: "700",
+  },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.52)",
     justifyContent: "flex-end",
   },
   sheetTitle: { fontWeight: "800" },

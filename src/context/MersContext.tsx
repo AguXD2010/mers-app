@@ -51,8 +51,8 @@ const CREDS_STORE_KEY = 'mers_saved_credentials_v1';
 const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 /**
- * Configura aquí quién tiene acceso automático (por usuario o correo en minúsculas)
- * y cambia estos códigos antes de publicar la app.
+- Configura aquí quién tiene acceso automático (por usuario o correo en minúsculas)
+- y cambia estos códigos antes de publicar la app.
  */
 export const MERS_STAFF_CONFIG = {
   adminIdentifiers: ['admin', 'admin_mers'] as string[],
@@ -538,7 +538,6 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
               notifPrefsRef.current = merged;
             }
           } catch {
-            // Estado limpio si el almacenamiento estaba dañado.
             loadedAccounts = [];
           }
         }

@@ -362,19 +362,19 @@ export function GlassAmbientOrbs({
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <FloatingOrb
-        color={withAlpha(primary, 0.14)}
+        color={withAlpha(primary, 0.045)}
         size={260}
         duration={7800}
         style={{ top: -70, left: -90 }}
       />
       <FloatingOrb
-        color={withAlpha(secondary, 0.15)}
+        color={withAlpha(secondary, 0.04)}
         size={240}
         duration={6800}
         style={{ top: 260, right: -100 }}
       />
       <FloatingOrb
-        color={glow ? withAlpha(glow, 0.24) : withAlpha(primary, 0.1)}
+        color={glow ? withAlpha(glow, 0.055) : withAlpha(primary, 0.035)}
         size={280}
         duration={8600}
         style={{ bottom: 60, left: -70 }}
@@ -387,7 +387,7 @@ export function GlassCard({
   children,
   style,
   contentStyle,
-  surfaceColor = '#0F172A',
+  surfaceColor = '#161618',
   borderColor,
   gradientColors,
   intensity = 32,
@@ -408,17 +408,18 @@ export function GlassCard({
   showSheen?: boolean;
   blur?: boolean;
 }) {
-  const resolvedBorder = borderColor ?? withAlpha('#FFFFFF', isDark ? 0.14 : 0.48);
+  const resolvedBorder =
+    borderColor ?? withAlpha(isDark ? '#FFFFFF' : '#18181B', isDark ? 0.14 : 0.12);
   const tintBg = gradientColors
     ? 'transparent'
-    : withAlpha(surfaceColor, isDark ? 0.56 : 0.7);
+    : withAlpha(surfaceColor, isDark ? 0.62 : 0.84);
 
   return (
     <View
       style={[
         Platform.OS === 'ios' && {
           shadowColor: '#000000',
-          shadowOpacity: isDark ? 0.3 : 0.12,
+          shadowOpacity: isDark ? 0.3 : 0.09,
           shadowRadius: 16,
           shadowOffset: { width: 0, height: 8 },
         },
@@ -448,7 +449,7 @@ export function GlassCard({
             colors={gradientColors}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={[StyleSheet.absoluteFill, { opacity: isDark ? 0.88 : 0.92 }]}
+            style={[StyleSheet.absoluteFill, { opacity: isDark ? 0.92 : 0.96 }]}
           />
         ) : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: tintBg }]} />
@@ -460,8 +461,8 @@ export function GlassCard({
               pointerEvents="none"
               colors={
                 isDark
-                  ? ['rgba(255,255,255,0.12)', 'rgba(255,255,255,0.025)', 'rgba(255,255,255,0)']
-                  : ['rgba(255,255,255,0.52)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)']
+                  ? ['rgba(255,255,255,0.09)', 'rgba(255,255,255,0.02)', 'rgba(255,255,255,0)']
+                  : ['rgba(255,255,255,0.55)', 'rgba(255,255,255,0.14)', 'rgba(255,255,255,0)']
               }
               start={{ x: 0, y: 0 }}
               end={{ x: 0.7, y: 0.9 }}
@@ -473,8 +474,8 @@ export function GlassCard({
                 styles.glassHairline,
                 {
                   backgroundColor: isDark
-                    ? 'rgba(255,255,255,0.22)'
-                    : 'rgba(255,255,255,0.75)',
+                    ? 'rgba(255,255,255,0.18)'
+                    : 'rgba(255,255,255,0.82)',
                   left: Math.min(radius, 18),
                   right: Math.min(radius, 18),
                 },
@@ -491,7 +492,7 @@ export function GlassCard({
 
 export function GlassSheet({
   children,
-  surfaceColor = '#0F172A',
+  surfaceColor = '#161618',
   borderColor,
   intensity = 52,
   radius = 28,
@@ -512,8 +513,10 @@ export function GlassSheet({
 }) {
   return (
     <GlassCard
-      surfaceColor={withAlpha(surfaceColor, isDark ? 0.78 : 0.86)}
-      borderColor={borderColor ?? withAlpha('#FFFFFF', isDark ? 0.2 : 0.58)}
+      surfaceColor={withAlpha(surfaceColor, isDark ? 0.84 : 0.92)}
+      borderColor={
+        borderColor ?? withAlpha(isDark ? '#FFFFFF' : '#18181B', isDark ? 0.18 : 0.14)
+      }
       intensity={intensity}
       radius={radius}
       isDark={isDark}
@@ -540,8 +543,8 @@ export function BrandAvatar({
   name,
   uri,
   size = 56,
-  accentColor = '#E5B654',
-  ringColor = '#E5B654',
+  accentColor = '#3F3F46',
+  ringColor = '#A1A1AA',
 }: {
   name: string;
   uri?: string | null;
@@ -550,6 +553,8 @@ export function BrandAvatar({
   ringColor?: string;
 }) {
   const inner = Math.max(size - 6, 20);
+  const initialsColor = isDarkColor(accentColor) ? '#F5F5F6' : '#111113';
+
   return (
     <LinearGradient
       colors={[ringColor, accentColor]}
@@ -567,7 +572,7 @@ export function BrandAvatar({
             width: inner,
             height: inner,
             borderRadius: inner / 2,
-            backgroundColor: '#111827',
+            backgroundColor: '#18181A',
           }}
         />
       ) : (
@@ -582,7 +587,12 @@ export function BrandAvatar({
             },
           ]}
         >
-          <Text style={[styles.avatarInitials, { fontSize: Math.round(size * 0.32) }]}>
+          <Text
+            style={[
+              styles.avatarInitials,
+              { fontSize: Math.round(size * 0.32), color: initialsColor },
+            ]}
+          >
             {getInitials(name)}
           </Text>
         </View>
@@ -618,7 +628,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarInitials: {
-    color: '#09101D',
     fontWeight: '800',
   },
 });
