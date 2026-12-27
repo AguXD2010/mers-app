@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useMers } from "../context/MersContext";
+import type { BroadcastPost } from "../data/mersData";
 import type { LanguageCode } from "../i18n/translations";
 import { GlassCard, ScalePressable, isDarkColor, withAlpha } from "./MersMotion";
 
@@ -17,6 +18,7 @@ export type BroadcastTopicId =
 interface BroadcastTopicMeta {
   id: BroadcastTopicId;
   icon: React.ComponentProps<typeof Ionicons>["name"];
+  tag: BroadcastPost["tag"];
   labels: Record<LanguageCode, string>;
 }
 
@@ -24,6 +26,7 @@ export const BROADCAST_TOPICS: BroadcastTopicMeta[] = [
   {
     id: "anuncio",
     icon: "megaphone-outline",
+    tag: "Anuncio",
     labels: {
       es: "Anuncio",
       en: "Announcement",
@@ -34,6 +37,7 @@ export const BROADCAST_TOPICS: BroadcastTopicMeta[] = [
   {
     id: "cambio_horario",
     icon: "time-outline",
+    tag: "Culto",
     labels: {
       es: "Cambio de horario",
       en: "Schedule change",
@@ -44,6 +48,7 @@ export const BROADCAST_TOPICS: BroadcastTopicMeta[] = [
   {
     id: "transmision",
     icon: "radio-outline",
+    tag: "Transmisión",
     labels: {
       es: "Transmisión",
       en: "Livestream",
@@ -54,6 +59,7 @@ export const BROADCAST_TOPICS: BroadcastTopicMeta[] = [
   {
     id: "evento",
     icon: "calendar-outline",
+    tag: "Culto",
     labels: {
       es: "Evento",
       en: "Event",
@@ -64,6 +70,7 @@ export const BROADCAST_TOPICS: BroadcastTopicMeta[] = [
   {
     id: "urgente",
     icon: "alert-circle-outline",
+    tag: "Anuncio",
     labels: {
       es: "Urgente",
       en: "Urgent",
@@ -77,8 +84,10 @@ const COPY: Record<
   LanguageCode,
   {
     sectionTitle: string;
-    sectionHint: string;
     topicLabel: string;
+    audienceLabel: string;
+    audienceAll: string;
+    audiencePastors: string;
     titlePlaceholder: string;
     bodyPlaceholder: string;
     publishBtn: string;
@@ -87,8 +96,10 @@ const COPY: Record<
 > = {
   es: {
     sectionTitle: "Canal de difusión",
-    sectionHint: "Solo visible para pastores, moderadores y administradores",
     topicLabel: "Motivo del aviso",
+    audienceLabel: "¿Quién puede leerlo?",
+    audienceAll: "Todas las personas",
+    audiencePastors: "Solo pastores",
     titlePlaceholder: "Título breve del aviso",
     bodyPlaceholder: "Escribe el mensaje para la comunidad...",
     publishBtn: "Publicar en difusión",
@@ -96,8 +107,10 @@ const COPY: Record<
   },
   en: {
     sectionTitle: "Broadcast channel",
-    sectionHint: "Visible only to pastors, moderators, and admins",
     topicLabel: "Notice topic",
+    audienceLabel: "Who can read it?",
+    audienceAll: "Everyone",
+    audiencePastors: "Pastors only",
     titlePlaceholder: "Short notice title",
     bodyPlaceholder: "Write the message for the community...",
     publishBtn: "Publish broadcast",
@@ -105,8 +118,10 @@ const COPY: Record<
   },
   pt: {
     sectionTitle: "Canal de transmissão",
-    sectionHint: "Visível apenas para pastores, moderadores e administradores",
     topicLabel: "Motivo do aviso",
+    audienceLabel: "Quem pode ler?",
+    audienceAll: "Todas as pessoas",
+    audiencePastors: "Apenas pastores",
     titlePlaceholder: "Título curto do aviso",
     bodyPlaceholder: "Escreva a mensagem para a comunidade...",
     publishBtn: "Publicar aviso",
@@ -114,8 +129,10 @@ const COPY: Record<
   },
   fr: {
     sectionTitle: "Canal de diffusion",
-    sectionHint: "Visible uniquement par pasteurs, modérateurs et admins",
     topicLabel: "Sujet de l'avis",
+    audienceLabel: "Qui peut le lire ?",
+    audienceAll: "Tout le monde",
+    audiencePastors: "Pasteurs uniquement",
     titlePlaceholder: "Titre court de l'avis",
     bodyPlaceholder: "Écrivez le message pour la communauté...",
     publishBtn: "Publier l'annonce",
@@ -138,9 +155,11 @@ function normalizeStaffRole(role: unknown): StaffRole | null {
 
 export interface BroadcastSubmitPayload {
   topic: BroadcastTopicId;
+  tag: BroadcastPost["tag"];
   title: string;
   body: string;
   authorRole: StaffRole;
+  isPastorsOnly: boolean;
 }
 
 interface BroadcastComposerCardProps {
@@ -167,6 +186,7 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
     normalizedRole ?? (isPastor ? "pastor" : "moderator");
 
   const [topic, setTopic] = useState<BroadcastTopicId>("anuncio");
+  const [isPastorsOnly, setIsPastorsOnly] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -182,20 +202,23 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
     const cleanBody = body.trim();
     if (!cleanBody || submitting) return;
 
+    const selectedMeta =
+      BROADCAST_TOPICS.find((item) => item.id === topic) ?? BROADCAST_TOPICS[0];
+
     setSubmitting(true);
     try {
       const ok = await onPublish({
         topic,
-        title:
-          cleanTitle ||
-          BROADCAST_TOPICS.find((item) => item.id === topic)?.labels[language] ||
-          "Aviso",
+        tag: selectedMeta.tag,
+        title: cleanTitle || selectedMeta.labels[language] || "Aviso",
         body: cleanBody,
         authorRole,
+        isPastorsOnly,
       });
       if (ok) {
         setTitle("");
         setBody("");
+        setIsPastorsOnly(false);
         setSent(true);
         setTimeout(() => setSent(false), 1800);
       }
@@ -233,14 +256,6 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
             ]}
           >
             {c.sectionTitle}
-          </Text>
-          <Text
-            style={[
-              styles.hint,
-              { color: theme.textMuted, fontSize: scFont(11.5) },
-            ]}
-          >
-            {c.sectionHint}
           </Text>
         </View>
       </View>
@@ -293,6 +308,76 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
             );
           })}
         </ScrollView>
+      </View>
+
+      <View style={{ gap: scSpace(6) }}>
+        <Text
+          style={[
+            styles.label,
+            { color: theme.textSoft, fontSize: scFont(12) },
+          ]}
+        >
+          {c.audienceLabel}
+        </Text>
+        <View style={styles.audienceRow}>
+          <ScalePressable
+            onPress={() => setIsPastorsOnly(false)}
+            style={[
+              styles.audienceChip,
+              {
+                backgroundColor: !isPastorsOnly ? theme.primary : glassControlBg,
+                borderColor: !isPastorsOnly ? theme.primary : glassControlBorder,
+              },
+            ]}
+          >
+            <Ionicons
+              name="people-outline"
+              size={14}
+              color={!isPastorsOnly ? theme.primaryText : theme.textSoft}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.chipText,
+                {
+                  color: !isPastorsOnly ? theme.primaryText : theme.textSoft,
+                  fontSize: scFont(12),
+                },
+              ]}
+            >
+              {c.audienceAll}
+            </Text>
+          </ScalePressable>
+
+          <ScalePressable
+            onPress={() => setIsPastorsOnly(true)}
+            style={[
+              styles.audienceChip,
+              {
+                backgroundColor: isPastorsOnly ? theme.primary : glassControlBg,
+                borderColor: isPastorsOnly ? theme.primary : glassControlBorder,
+              },
+            ]}
+          >
+            <Ionicons
+              name="lock-closed-outline"
+              size={14}
+              color={isPastorsOnly ? theme.primaryText : theme.textSoft}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.chipText,
+                {
+                  color: isPastorsOnly ? theme.primaryText : theme.textSoft,
+                  fontSize: scFont(12),
+                },
+              ]}
+            >
+              {c.audiencePastors}
+            </Text>
+          </ScalePressable>
+        </View>
       </View>
 
       <TextInput
@@ -375,7 +460,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   title: { fontWeight: "800" },
-  hint: { marginTop: 1 },
   label: { fontWeight: "700" },
   chipsRow: { gap: 8, paddingRight: 4 },
   chip: {
@@ -386,6 +470,21 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     paddingHorizontal: 11,
     paddingVertical: 7,
+  },
+  audienceRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  audienceChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
   },
   chipText: { fontWeight: "700" },
   input: {

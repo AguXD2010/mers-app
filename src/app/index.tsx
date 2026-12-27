@@ -160,6 +160,7 @@ export default function HomeScreen() {
     scFont,
     scSpace,
     currentAccount,
+    isAdmin,
     isModerator,
     isPastor,
     openInAppVideo,
@@ -178,6 +179,7 @@ export default function HomeScreen() {
     toggleVerseLike,
     toggleFavoriteVerse,
     toggleBroadcastLike,
+    deleteBroadcast,
   } = useMers();
 
   const insets = useSafeAreaInsets();
@@ -198,6 +200,7 @@ export default function HomeScreen() {
   const likeTextColor = isDark ? "#F87171" : "#DC2626";
 
   const canManageSchedule = isModerator || isPastor;
+  const canDeleteBroadcast = isAdmin || isModerator || isPastor;
   const { activities: weeklyActivities } = useWeeklyActivities();
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [directionsOpen, setDirectionsOpen] = useState(false);
@@ -280,6 +283,39 @@ export default function HomeScreen() {
     }
   };
 
+  const handleDeleteBroadcast = (broadcastId: string) => {
+    Alert.alert(t.community.deleteTitle, t.community.deleteMsg, [
+      { text: t.common.cancel, style: "cancel" },
+      {
+        text: t.community.deleteBtn,
+        style: "destructive",
+        onPress: async () => {
+          const res = await deleteBroadcast(broadcastId);
+          if (!res.ok) {
+            if (res.requiresAuth) {
+              Alert.alert(
+                t.common.accountRequiredTitle,
+                t.common.accountRequiredMsg,
+                [
+                  { text: t.common.notNow, style: "cancel" },
+                  {
+                    text: t.common.goToProfile,
+                    onPress: () => router.push("/perfil"),
+                  },
+                ],
+              );
+            } else {
+              Alert.alert(
+                t.community.deleteTitle,
+                res.error ?? t.common.openErrorMsg,
+              );
+            }
+          }
+        },
+      },
+    ]);
+  };
+
   const verseLiked =
     currentAccount?.likedVerseIds.includes(dailyVerse.id) ?? false;
   const verseFav = currentAccount?.favoriteVerseId === dailyVerse.id;
@@ -303,6 +339,7 @@ export default function HomeScreen() {
     LANGUAGE_OPTIONS.find((l) => l.code === language)?.short ?? "ES";
   const safeLiveId =
     isLive && liveVideoId ? extractYouTubeId(liveVideoId, liveVideoId) : "";
+  const latestVideos = videos.slice(0, 7);
 
   const openDirections = async (app: "google" | "waze" | "apple") => {
     setDirectionsOpen(false);
@@ -354,7 +391,7 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Hero Header flotante en vidrio */}
+        {/* 1. MERS — Hero Header flotante en vidrio */}
         <FadeSlideIn delay={0} distance={10}>
           <GlassCard
             radius={24}
@@ -487,7 +524,7 @@ export default function HomeScreen() {
           </GlassCard>
         </FadeSlideIn>
 
-        {/* Estado en vivo */}
+        {/* 2. Transmisión conectada — Estado en vivo */}
         <FadeSlideIn delay={70}>
           {isLive && liveVideoId ? (
             <GlassCard
@@ -737,221 +774,8 @@ export default function HomeScreen() {
           )}
         </FadeSlideIn>
 
-        {/* Versículo del día */}
-        <FadeSlideIn delay={130}>
-          <GlassCard
-            radius={22}
-            isDark={isDark}
-            gradientColors={theme.verseGradient}
-            borderColor={withAlpha(theme.borderStrong, 0.85)}
-            intensity={36}
-            contentStyle={{ padding: scSpace(16), gap: scSpace(8) }}
-          >
-            <View style={[styles.rowBetween, { flexWrap: "wrap" }]}>
-              <Text
-                style={[
-                  styles.cardEyebrow,
-                  { color: theme.primary, fontSize: scFont(11) },
-                ]}
-              >
-                {t.home.verseEyebrow}
-                {verseVersionLabel
-                  ? ` · ${verseVersionLabel}${verseIsSpanishFallback ? " (ES)" : ""}`
-                  : ""}
-              </Text>
-              <View
-                style={[
-                  styles.themeChip,
-                  { backgroundColor: theme.secondarySoft },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.themeChipText,
-                    { color: theme.secondary, fontSize: scFont(11) },
-                  ]}
-                >
-                  {dailyVerse.themes[language]}
-                </Text>
-              </View>
-            </View>
-
-            <Text
-              style={[
-                styles.verseRef,
-                { color: theme.text, fontSize: scFont(22) },
-              ]}
-            >
-              {localizedVerseRef}
-            </Text>
-
-            {localizedVerseText ? (
-              <Text
-                style={[
-                  styles.verseBody,
-                  {
-                    color: theme.textMuted,
-                    fontSize: scFont(13),
-                    lineHeight: Math.round(scFont(19)),
-                  },
-                ]}
-              >
-                {localizedVerseText}
-              </Text>
-            ) : verseLoading ? (
-              <View style={styles.verseLoadingRow}>
-                <ActivityIndicator size="small" color={theme.primary} />
-                <Text
-                  style={[
-                    styles.verseBody,
-                    { color: theme.textMuted, fontSize: scFont(13) },
-                  ]}
-                >
-                  {verseStatusCopy.loading}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.verseErrorBox}>
-                <Text
-                  style={[
-                    styles.verseBody,
-                    {
-                      color: theme.textMuted,
-                      fontSize: scFont(12.5),
-                      lineHeight: Math.round(scFont(18)),
-                    },
-                  ]}
-                >
-                  {verseErrorReason === "parse_failed"
-                    ? verseStatusCopy.parseError(dailyVerse.reference)
-                    : verseErrorReason === "verse_not_found"
-                      ? verseStatusCopy.notFoundError(dailyVerse.reference)
-                      : verseErrorReason === "version_empty"
-                        ? verseStatusCopy.emptyError(dailyVerse.reference)
-                        : verseStatusCopy.networkError}
-                </Text>
-                <ScalePressable
-                  onPress={retryVerse}
-                  style={[
-                    styles.verseRetryBtn,
-                    {
-                      backgroundColor: glassControlBg,
-                      borderColor: glassControlBorder,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name="refresh-outline"
-                    size={14}
-                    color={theme.primary}
-                  />
-                  <Text
-                    style={{
-                      color: theme.primary,
-                      fontSize: scFont(12),
-                      fontWeight: "700",
-                    }}
-                  >
-                    {verseStatusCopy.retry}
-                  </Text>
-                </ScalePressable>
-              </View>
-            )}
-
-            <Text
-              style={[
-                styles.verseReflection,
-                {
-                  color: theme.textSoft,
-                  fontSize: scFont(14),
-                  lineHeight: Math.round(scFont(20)),
-                },
-              ]}
-            >
-              {dailyVerse.reflections[language]}
-            </Text>
-
-            <View style={styles.verseActions}>
-              <View
-                style={[
-                  styles.iconChip,
-                  {
-                    backgroundColor: verseLiked
-                      ? withAlpha(likeColor, isDark ? 0.18 : 0.1)
-                      : subtlePillBg,
-                    borderColor: verseLiked
-                      ? withAlpha(likeColor, 0.5)
-                      : glassControlBorder,
-                    paddingVertical: scSpace(3),
-                    paddingHorizontal: scSpace(9),
-                  },
-                ]}
-              >
-                <ReactionBurst
-                  active={verseLiked}
-                  onPress={() =>
-                    requireAuthAlert(toggleVerseLike(dailyVerse.id))
-                  }
-                  activeIcon="heart"
-                  inactiveIcon="heart-outline"
-                  activeColor={likeColor}
-                  inactiveColor={theme.textSoft}
-                  size={Math.round(scFont(15))}
-                  label={verseLiked ? t.home.liked : t.home.like}
-                  labelColor={theme.text}
-                />
-              </View>
-
-              <View
-                style={[
-                  styles.iconChip,
-                  {
-                    backgroundColor: verseFav
-                      ? withAlpha(theme.primary, isDark ? 0.16 : 0.1)
-                      : subtlePillBg,
-                    borderColor: verseFav
-                      ? withAlpha(theme.primary, isDark ? 0.48 : 0.36)
-                      : glassControlBorder,
-                    paddingVertical: scSpace(3),
-                    paddingHorizontal: scSpace(9),
-                  },
-                ]}
-              >
-                <ReactionBurst
-                  active={verseFav}
-                  onPress={() =>
-                    requireAuthAlert(toggleFavoriteVerse(dailyVerse.id))
-                  }
-                  activeIcon="star"
-                  inactiveIcon="star-outline"
-                  activeColor={theme.primary}
-                  inactiveColor={theme.textSoft}
-                  size={Math.round(scFont(15))}
-                  label={verseFav ? t.home.favorite : t.home.pin}
-                  labelColor={theme.text}
-                />
-              </View>
-
-              <ScalePressable
-                style={styles.readPassageBtn}
-                onPress={() => openUrl(getRvr1960ReadUrl(dailyVerse.reference))}
-              >
-                <Text
-                  style={[
-                    styles.readPassageText,
-                    { color: theme.primary, fontSize: scFont(13) },
-                  ]}
-                >
-                  {t.home.read}
-                </Text>
-                <Ionicons name="open-outline" size={14} color={theme.primary} />
-              </ScalePressable>
-            </View>
-          </GlassCard>
-        </FadeSlideIn>
-
-        {/* Canal de difusión */}
-        <FadeSlideIn delay={190} style={styles.section}>
+        {/* 3. Canal de difusión */}
+        <FadeSlideIn delay={120} style={styles.section}>
           <View style={styles.rowBetween}>
             <Text
               style={[
@@ -988,24 +812,57 @@ export default function HomeScreen() {
               >
                 <View style={styles.rowBetween}>
                   <View
-                    style={[
-                      styles.tagBadge,
-                      { backgroundColor: theme.secondarySoft },
-                    ]}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      flexWrap: "wrap",
+                      flexShrink: 1,
+                    }}
                   >
-                    <Ionicons
-                      name="megaphone-outline"
-                      size={12}
-                      color={theme.secondary}
-                    />
-                    <Text
+                    <View
                       style={[
-                        styles.tagText,
-                        { color: theme.secondary, fontSize: scFont(11) },
+                        styles.tagBadge,
+                        { backgroundColor: theme.secondarySoft },
                       ]}
                     >
-                      {t.broadcastTags[post.tag]}
-                    </Text>
+                      <Ionicons
+                        name="megaphone-outline"
+                        size={12}
+                        color={theme.secondary}
+                      />
+                      <Text
+                        style={[
+                          styles.tagText,
+                          { color: theme.secondary, fontSize: scFont(11) },
+                        ]}
+                      >
+                        {t.broadcastTags[post.tag]}
+                      </Text>
+                    </View>
+
+                    {post.isPastorsOnly ? (
+                      <View
+                        style={[
+                          styles.tagBadge,
+                          { backgroundColor: withAlpha(theme.primary, 0.14) },
+                        ]}
+                      >
+                        <Ionicons
+                          name="lock-closed-outline"
+                          size={12}
+                          color={theme.primary}
+                        />
+                        <Text
+                          style={[
+                            styles.tagText,
+                            { color: theme.primary, fontSize: scFont(11) },
+                          ]}
+                        >
+                          {t.community.onlyPastors}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
                   <Text
                     style={[
@@ -1038,163 +895,44 @@ export default function HomeScreen() {
                   {copy.body}
                 </Text>
 
-                <View style={styles.inlineLikeWrap}>
-                  <ReactionBurst
-                    active={liked}
-                    onPress={() =>
-                      requireAuthAlert(toggleBroadcastLike(post.id))
-                    }
-                    activeIcon="heart"
-                    inactiveIcon="heart-outline"
-                    activeColor={likeColor}
-                    inactiveColor={theme.textMuted}
-                    size={Math.round(scFont(17))}
-                    count={post.likes}
-                    labelColor={liked ? likeTextColor : theme.textMuted}
-                  />
+                <View style={styles.broadcastFooterRow}>
+                  <View style={styles.inlineLikeWrap}>
+                    <ReactionBurst
+                      active={liked}
+                      onPress={() =>
+                        requireAuthAlert(toggleBroadcastLike(post.id))
+                      }
+                      activeIcon="heart"
+                      inactiveIcon="heart-outline"
+                      activeColor={likeColor}
+                      inactiveColor={theme.textMuted}
+                      size={Math.round(scFont(17))}
+                      count={post.likes}
+                      labelColor={liked ? likeTextColor : theme.textMuted}
+                    />
+                  </View>
+
+                  {canDeleteBroadcast ? (
+                    <Pressable
+                      hitSlop={8}
+                      accessibilityLabel={t.community.deleteBtn}
+                      onPress={() => handleDeleteBroadcast(post.id)}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={Math.round(scFont(17))}
+                        color={theme.textMuted}
+                      />
+                    </Pressable>
+                  ) : null}
                 </View>
               </GlassCard>
             );
           })}
         </FadeSlideIn>
 
-        {/* Últimos videos */}
-        <FadeSlideIn delay={240} style={styles.section}>
-          <View style={styles.rowBetween}>
-            <Text
-              style={[
-                styles.sectionTitle,
-                { color: theme.text, fontSize: scFont(16) },
-              ]}
-            >
-              {t.home.latestVideos(videos.length)}
-            </Text>
-            <Pressable onPress={() => router.push("/videos")}>
-              <Text
-                style={[
-                  styles.sectionAction,
-                  { color: theme.primary, fontSize: scFont(13) },
-                ]}
-              >
-                {t.home.seeAll}
-              </Text>
-            </Pressable>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalList}
-          >
-            {videos.map((video) => {
-              const liked =
-                currentAccount?.likedVideoIds.includes(video.id) ?? false;
-              const fav = currentAccount?.favoriteVideoId === video.id;
-              return (
-                <GlassCard
-                  key={video.id}
-                  radius={18}
-                  isDark={isDark}
-                  surfaceColor={theme.surface}
-                  intensity={28}
-                  style={{ width: scSpace(242) }}
-                  contentStyle={{ padding: 0 }}
-                >
-                  <ScalePressable
-                    onPress={() => openVideo(video)}
-                    scaleTo={0.98}
-                  >
-                    <Image
-                      source={{ uri: video.thumbnail }}
-                      style={[
-                        styles.thumbnail,
-                        { backgroundColor: isDark ? "#18181A" : "#E5E5E7" },
-                      ]}
-                    />
-                    {video.duration ? (
-                      <View style={styles.durationBadge}>
-                        <Text
-                          style={[
-                            styles.durationText,
-                            { fontSize: scFont(11) },
-                          ]}
-                        >
-                          {video.duration}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </ScalePressable>
-                  <View
-                    style={[
-                      styles.videoBody,
-                      { padding: scSpace(11), gap: scSpace(8) },
-                    ]}
-                  >
-                    <Pressable onPress={() => openVideo(video)}>
-                      <Text
-                        numberOfLines={2}
-                        style={[
-                          styles.videoTitle,
-                          {
-                            color: theme.text,
-                            fontSize: scFont(13),
-                            lineHeight: Math.round(scFont(18)),
-                          },
-                        ]}
-                      >
-                        {video.title}
-                      </Text>
-                    </Pressable>
-                    <View style={styles.rowBetween}>
-                      <Text
-                        style={[
-                          styles.metaSmall,
-                          { color: theme.textMuted, fontSize: scFont(11.5) },
-                        ]}
-                      >
-                        {video.publishedAt
-                          ? formatDateEs(video.publishedAt, language)
-                          : "MERS"}
-                      </Text>
-                      <View style={styles.miniActions}>
-                        <ReactionBurst
-                          active={liked}
-                          onPress={() =>
-                            requireAuthAlert(toggleVideoLike(video.id))
-                          }
-                          activeIcon="heart"
-                          inactiveIcon="heart-outline"
-                          activeColor={likeColor}
-                          inactiveColor={theme.textMuted}
-                          size={Math.round(scFont(18))}
-                        />
-                        <ReactionBurst
-                          active={fav}
-                          onPress={() =>
-                            requireAuthAlert(toggleFavoriteVideo(video.id))
-                          }
-                          activeIcon="star"
-                          inactiveIcon="star-outline"
-                          activeColor={theme.primary}
-                          inactiveColor={theme.textMuted}
-                          size={Math.round(scFont(18))}
-                        />
-                      </View>
-                    </View>
-                  </View>
-                </GlassCard>
-              );
-            })}
-          </ScrollView>
-        </FadeSlideIn>
-
-        {/* Última publicación de Instagram */}
-        <FadeSlideIn delay={260} style={styles.section}>
-          <LatestInstagramCard />
-        </FadeSlideIn>
-
-        {/* Horarios */}
-        <FadeSlideIn delay={280} style={styles.section}>
+        {/* 4. Horarios */}
+        <FadeSlideIn delay={170} style={styles.section}>
           <View style={styles.rowBetween}>
             <Text
               style={[
@@ -1435,8 +1173,356 @@ export default function HomeScreen() {
           </GlassCard>
         </FadeSlideIn>
 
-        {/* Dirección */}
-        <FadeSlideIn delay={310}>
+        {/* 5. Instagram — Última publicación */}
+        <FadeSlideIn delay={210} style={styles.section}>
+          <LatestInstagramCard />
+        </FadeSlideIn>
+
+        {/* 6. Últimos 7 videos */}
+        <FadeSlideIn delay={250} style={styles.section}>
+          <View style={styles.rowBetween}>
+            <Text
+              style={[
+                styles.sectionTitle,
+                { color: theme.text, fontSize: scFont(16) },
+              ]}
+            >
+              {t.home.latestVideos(latestVideos.length)}
+            </Text>
+            <Pressable onPress={() => router.push("/videos")}>
+              <Text
+                style={[
+                  styles.sectionAction,
+                  { color: theme.primary, fontSize: scFont(13) },
+                ]}
+              >
+                {t.home.seeAll}
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.horizontalList}
+          >
+            {latestVideos.map((video) => {
+              const liked =
+                currentAccount?.likedVideoIds.includes(video.id) ?? false;
+              const fav = currentAccount?.favoriteVideoId === video.id;
+              return (
+                <GlassCard
+                  key={video.id}
+                  radius={18}
+                  isDark={isDark}
+                  surfaceColor={theme.surface}
+                  intensity={28}
+                  style={{ width: scSpace(242) }}
+                  contentStyle={{ padding: 0 }}
+                >
+                  <ScalePressable
+                    onPress={() => openVideo(video)}
+                    scaleTo={0.98}
+                  >
+                    <Image
+                      source={{ uri: video.thumbnail }}
+                      style={[
+                        styles.thumbnail,
+                        { backgroundColor: isDark ? "#18181A" : "#E5E5E7" },
+                      ]}
+                    />
+                    {video.duration ? (
+                      <View style={styles.durationBadge}>
+                        <Text
+                          style={[
+                            styles.durationText,
+                            { fontSize: scFont(11) },
+                          ]}
+                        >
+                          {video.duration}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </ScalePressable>
+                  <View
+                    style={[
+                      styles.videoBody,
+                      { padding: scSpace(11), gap: scSpace(8) },
+                    ]}
+                  >
+                    <Pressable onPress={() => openVideo(video)}>
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.videoTitle,
+                          {
+                            color: theme.text,
+                            fontSize: scFont(13),
+                            lineHeight: Math.round(scFont(18)),
+                          },
+                        ]}
+                      >
+                        {video.title}
+                      </Text>
+                    </Pressable>
+                    <View style={styles.rowBetween}>
+                      <Text
+                        style={[
+                          styles.metaSmall,
+                          { color: theme.textMuted, fontSize: scFont(11.5) },
+                        ]}
+                      >
+                        {video.publishedAt
+                          ? formatDateEs(video.publishedAt, language)
+                          : "MERS"}
+                      </Text>
+                      <View style={styles.miniActions}>
+                        <ReactionBurst
+                          active={liked}
+                          onPress={() =>
+                            requireAuthAlert(toggleVideoLike(video.id))
+                          }
+                          activeIcon="heart"
+                          inactiveIcon="heart-outline"
+                          activeColor={likeColor}
+                          inactiveColor={theme.textMuted}
+                          size={Math.round(scFont(18))}
+                        />
+                        <ReactionBurst
+                          active={fav}
+                          onPress={() =>
+                            requireAuthAlert(toggleFavoriteVideo(video.id))
+                          }
+                          activeIcon="star"
+                          inactiveIcon="star-outline"
+                          activeColor={theme.primary}
+                          inactiveColor={theme.textMuted}
+                          size={Math.round(scFont(18))}
+                        />
+                      </View>
+                    </View>
+                  </View>
+                </GlassCard>
+              );
+            })}
+          </ScrollView>
+        </FadeSlideIn>
+
+        {/* 7. Versículo diario */}
+        <FadeSlideIn delay={290}>
+          <GlassCard
+            radius={22}
+            isDark={isDark}
+            gradientColors={theme.verseGradient}
+            borderColor={withAlpha(theme.borderStrong, 0.85)}
+            intensity={36}
+            contentStyle={{ padding: scSpace(16), gap: scSpace(8) }}
+          >
+            <View style={[styles.rowBetween, { flexWrap: "wrap" }]}>
+              <Text
+                style={[
+                  styles.cardEyebrow,
+                  { color: theme.primary, fontSize: scFont(11) },
+                ]}
+              >
+                {t.home.verseEyebrow}
+                {verseVersionLabel
+                  ? ` · ${verseVersionLabel}${verseIsSpanishFallback ? " (ES)" : ""}`
+                  : ""}
+              </Text>
+              <View
+                style={[
+                  styles.themeChip,
+                  { backgroundColor: theme.secondarySoft },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.themeChipText,
+                    { color: theme.secondary, fontSize: scFont(11) },
+                  ]}
+                >
+                  {dailyVerse.themes[language]}
+                </Text>
+              </View>
+            </View>
+
+            <Text
+              style={[
+                styles.verseRef,
+                { color: theme.text, fontSize: scFont(22) },
+              ]}
+            >
+              {localizedVerseRef}
+            </Text>
+
+            {localizedVerseText ? (
+              <Text
+                style={[
+                  styles.verseBody,
+                  {
+                    color: theme.textMuted,
+                    fontSize: scFont(13),
+                    lineHeight: Math.round(scFont(19)),
+                  },
+                ]}
+              >
+                {localizedVerseText}
+              </Text>
+            ) : verseLoading ? (
+              <View style={styles.verseLoadingRow}>
+                <ActivityIndicator size="small" color={theme.primary} />
+                <Text
+                  style={[
+                    styles.verseBody,
+                    { color: theme.textMuted, fontSize: scFont(13) },
+                  ]}
+                >
+                  {verseStatusCopy.loading}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.verseErrorBox}>
+                <Text
+                  style={[
+                    styles.verseBody,
+                    {
+                      color: theme.textMuted,
+                      fontSize: scFont(12.5),
+                      lineHeight: Math.round(scFont(18)),
+                    },
+                  ]}
+                >
+                  {verseErrorReason === "parse_failed"
+                    ? verseStatusCopy.parseError(dailyVerse.reference)
+                    : verseErrorReason === "verse_not_found"
+                      ? verseStatusCopy.notFoundError(dailyVerse.reference)
+                      : verseErrorReason === "version_empty"
+                        ? verseStatusCopy.emptyError(dailyVerse.reference)
+                        : verseStatusCopy.networkError}
+                </Text>
+                <ScalePressable
+                  onPress={retryVerse}
+                  style={[
+                    styles.verseRetryBtn,
+                    {
+                      backgroundColor: glassControlBg,
+                      borderColor: glassControlBorder,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name="refresh-outline"
+                    size={14}
+                    color={theme.primary}
+                  />
+                  <Text
+                    style={{
+                      color: theme.primary,
+                      fontSize: scFont(12),
+                      fontWeight: "700",
+                    }}
+                  >
+                    {verseStatusCopy.retry}
+                  </Text>
+                </ScalePressable>
+              </View>
+            )}
+
+            <Text
+              style={[
+                styles.verseReflection,
+                {
+                  color: theme.textSoft,
+                  fontSize: scFont(14),
+                  lineHeight: Math.round(scFont(20)),
+                },
+              ]}
+            >
+              {dailyVerse.reflections[language]}
+            </Text>
+
+            <View style={styles.verseActions}>
+              <View
+                style={[
+                  styles.iconChip,
+                  {
+                    backgroundColor: verseLiked
+                      ? withAlpha(likeColor, isDark ? 0.18 : 0.1)
+                      : subtlePillBg,
+                    borderColor: verseLiked
+                      ? withAlpha(likeColor, 0.5)
+                      : glassControlBorder,
+                    paddingVertical: scSpace(3),
+                    paddingHorizontal: scSpace(9),
+                  },
+                ]}
+              >
+                <ReactionBurst
+                  active={verseLiked}
+                  onPress={() =>
+                    requireAuthAlert(toggleVerseLike(dailyVerse.id))
+                  }
+                  activeIcon="heart"
+                  inactiveIcon="heart-outline"
+                  activeColor={likeColor}
+                  inactiveColor={theme.textSoft}
+                  size={Math.round(scFont(15))}
+                  label={verseLiked ? t.home.liked : t.home.like}
+                  labelColor={theme.text}
+                />
+              </View>
+
+              <View
+                style={[
+                  styles.iconChip,
+                  {
+                    backgroundColor: verseFav
+                      ? withAlpha(theme.primary, isDark ? 0.16 : 0.1)
+                      : subtlePillBg,
+                    borderColor: verseFav
+                      ? withAlpha(theme.primary, isDark ? 0.48 : 0.36)
+                      : glassControlBorder,
+                    paddingVertical: scSpace(3),
+                    paddingHorizontal: scSpace(9),
+                  },
+                ]}
+              >
+                <ReactionBurst
+                  active={verseFav}
+                  onPress={() =>
+                    requireAuthAlert(toggleFavoriteVerse(dailyVerse.id))
+                  }
+                  activeIcon="star"
+                  inactiveIcon="star-outline"
+                  activeColor={theme.primary}
+                  inactiveColor={theme.textSoft}
+                  size={Math.round(scFont(15))}
+                  label={verseFav ? t.home.favorite : t.home.pin}
+                  labelColor={theme.text}
+                />
+              </View>
+
+              <ScalePressable
+                style={styles.readPassageBtn}
+                onPress={() => openUrl(getRvr1960ReadUrl(dailyVerse.reference))}
+              >
+                <Text
+                  style={[
+                    styles.readPassageText,
+                    { color: theme.primary, fontSize: scFont(13) },
+                  ]}
+                >
+                  {t.home.read}
+                </Text>
+                <Ionicons name="open-outline" size={14} color={theme.primary} />
+              </ScalePressable>
+            </View>
+          </GlassCard>
+        </FadeSlideIn>
+
+        {/* 8. Dirección */}
+        <FadeSlideIn delay={320}>
           <GlassCard
             radius={18}
             isDark={isDark}
@@ -1529,8 +1615,8 @@ export default function HomeScreen() {
           </GlassCard>
         </FadeSlideIn>
 
-        {/* Redes oficiales */}
-        <FadeSlideIn delay={340} style={styles.section}>
+        {/* 9. Redes y streaming */}
+        <FadeSlideIn delay={350} style={styles.section}>
           <Text
             style={[
               styles.sectionTitle,
@@ -1591,7 +1677,7 @@ export default function HomeScreen() {
         </FadeSlideIn>
 
         {/* Contacto al pie */}
-        <FadeSlideIn delay={360}>
+        <FadeSlideIn delay={380}>
           <View style={styles.contactFooter}>
             <Text
               style={[
@@ -2123,6 +2209,11 @@ const styles = StyleSheet.create({
   tagText: { fontWeight: "700" },
   broadcastTitle: { fontWeight: "700" },
   bodyText: {},
+  broadcastFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
   inlineLikeWrap: {
     alignSelf: "flex-start",
     marginLeft: -4,

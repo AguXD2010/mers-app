@@ -27,6 +27,7 @@ export interface BroadcastPost {
   tag: 'Anuncio' | 'Culto' | 'Transmisión';
   publishedAt: string;
   likes: number;
+  isPastorsOnly?: boolean;
   localized: Record<LanguageCode, { title: string; body: string }>;
 }
 

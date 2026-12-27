@@ -37,6 +37,11 @@ import {
   TranslationPack,
 } from '../i18n/translations';
 import {
+  createRemoteBroadcast,
+  deleteRemoteBroadcast,
+  fetchRemoteBroadcasts,
+} from '../services/broadcastsService';
+import {
   DEFAULT_NOTIFICATION_PREFS,
   NOTIFICATION_COPY,
   NotificationPrefs,
@@ -44,16 +49,13 @@ import {
   requestNotificationPermissions,
   syncMersReminders,
 } from '../services/notifications';
+import { isSupabaseConfigured } from '../services/supabaseClient';
 
 const STORAGE_KEY = '@mers_app_state_v1';
 const SESSION_STORE_KEY = 'mers_session_account_v1';
 const CREDS_STORE_KEY = 'mers_saved_credentials_v1';
 const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
-/**
-- Configura aquí quién tiene acceso automático (por usuario o correo en minúsculas)
-- y cambia estos códigos antes de publicar la app.
- */
 export const MERS_STAFF_CONFIG = {
   adminIdentifiers: ['admin', 'admin_mers'] as string[],
   pastorIdentifiers: ['pastor_1'] as string[],
@@ -66,7 +68,10 @@ export const MERS_STAFF_CONFIG = {
 export type UserRole = 'user' | 'moderator' | 'pastor' | 'admin';
 export type UiScaleOption = 1 | 1.12 | 1.22;
 
-export const UI_SCALE_OPTIONS: { value: UiScaleOption; labelKey: 'normal' | 'large' | 'xlarge' }[] = [
+export const UI_SCALE_OPTIONS: {
+  value: UiScaleOption;
+  labelKey: 'normal' | 'large' | 'xlarge';
+}[] = [
   { value: 1, labelKey: 'normal' },
   { value: 1.12, labelKey: 'large' },
   { value: 1.22, labelKey: 'xlarge' },
@@ -158,6 +163,7 @@ interface PersistedState {
   accounts: UserAccount[];
   currentAccountId: string | null;
   communityPosts: CommunityPost[];
+  customBroadcasts?: BroadcastPost[];
   pastorMeta: Record<string, PastorPostMeta>;
   broadcastLikesDelta: Record<string, number>;
   language?: LanguageCode;
@@ -251,6 +257,13 @@ interface MersContextValue {
   toggleVerseLike: (verseId: string) => ActionResult;
   toggleFavoriteVerse: (verseId: string) => ActionResult;
   toggleBroadcastLike: (broadcastId: string) => ActionResult;
+  publishBroadcast: (input: {
+    tag: BroadcastPost['tag'];
+    title: string;
+    body: string;
+    isPastorsOnly?: boolean;
+  }) => Promise<ActionResult>;
+  deleteBroadcast: (broadcastId: string) => Promise<ActionResult>;
   addCommunityPost: (input: {
     category: CommunityCategory;
     text: string;
@@ -424,6 +437,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   const [currentAccountId, setCurrentAccountId] = useState<string | null>(null);
   const [savedCredentials, setSavedCredentials] = useState<SavedCredentials | null>(null);
   const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>(SEED_COMMUNITY_POSTS);
+  const [customBroadcasts, setCustomBroadcasts] = useState<BroadcastPost[]>([]);
   const [pastorMeta, setPastorMeta] = useState<Record<string, PastorPostMeta>>({});
   const [broadcastLikesDelta, setBroadcastLikesDelta] = useState<Record<string, number>>({});
 
@@ -516,6 +530,9 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
             if (Array.isArray(parsed.communityPosts) && parsed.communityPosts.length > 0) {
               setCommunityPosts(parsed.communityPosts);
             }
+            if (Array.isArray(parsed.customBroadcasts) && parsed.customBroadcasts.length > 0) {
+              setCustomBroadcasts(parsed.customBroadcasts);
+            }
             if (parsed.pastorMeta && typeof parsed.pastorMeta === 'object') {
               setPastorMeta(parsed.pastorMeta);
             }
@@ -573,6 +590,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       accounts,
       currentAccountId,
       communityPosts,
+      customBroadcasts,
       pastorMeta,
       broadcastLikesDelta,
       language,
@@ -585,6 +603,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     accounts,
     currentAccountId,
     communityPosts,
+    customBroadcasts,
     pastorMeta,
     broadcastLikesDelta,
     language,
@@ -667,10 +686,11 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     setIsSyncingVideos(true);
     setIsCheckingLive(true);
     try {
-      const [ytResult, verse, live] = await Promise.all([
+      const [ytResult, verse, live, remoteBroadcasts] = await Promise.all([
         fetchLatestYouTubeVideos(MAX_RECENT_VIDEOS),
         fetchDailyVerse(),
         checkYouTubeLiveStatus(),
+        fetchRemoteBroadcasts(30),
       ]);
       setVideos(ytResult.videos);
       setVideosFromLiveFeed(ytResult.fromLiveFeed);
@@ -678,6 +698,9 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       setIsLive(live.isLive);
       setLiveVideoId(live.liveVideoId);
       setLiveTitle(live.liveTitle);
+      if (remoteBroadcasts !== null) {
+        setCustomBroadcasts(remoteBroadcasts);
+      }
       setLastVideosSync(new Date().toISOString());
       maybeNotifyLive(live);
     } finally {
@@ -743,14 +766,18 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     [communityPosts]
   );
 
-  const broadcasts = useMemo(
-    () =>
-      INITIAL_BROADCASTS.map((post) => ({
+  const broadcasts = useMemo(() => {
+    const remoteIds = new Set(customBroadcasts.map((p) => p.id));
+    return [
+      ...customBroadcasts,
+      ...INITIAL_BROADCASTS.filter((p) => !remoteIds.has(p.id)),
+    ]
+      .filter((post) => !post.isPastorsOnly || isPastor)
+      .map((post) => ({
         ...post,
         likes: post.likes + (broadcastLikesDelta[post.id] ?? 0),
-      })),
-    [broadcastLikesDelta]
-  );
+      }));
+  }, [broadcastLikesDelta, customBroadcasts, isPastor]);
 
   const mutateCurrentAccount = useCallback(
     (updater: (acc: UserAccount) => UserAccount): ActionResult => {
@@ -1124,6 +1151,105 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     [currentAccount?.likedBroadcastIds, currentAccountId, t.errors.signInToReact]
   );
 
+  const publishBroadcast = useCallback(
+    async (input: {
+      tag: BroadcastPost['tag'];
+      title: string;
+      body: string;
+      isPastorsOnly?: boolean;
+    }): Promise<ActionResult> => {
+      if (!currentAccount) {
+        return { ok: false, requiresAuth: true, error: t.errors.signInToPost };
+      }
+      if (!isPastor && !isModerator && !isAdmin) {
+        return {
+          ok: false,
+          error: 'Solo pastores, moderadores y administradores pueden publicar avisos.',
+        };
+      }
+
+      const title = input.title.trim().slice(0, 120);
+      const body = input.body.trim().slice(0, 800);
+      const isPastorsOnly = Boolean(input.isPastorsOnly);
+
+      if (title.length < 3) {
+        return { ok: false, error: 'Escribe un título breve para el aviso.' };
+      }
+      if (body.length < 5) {
+        return { ok: false, error: 'Escribe el mensaje para la comunidad.' };
+      }
+
+      if (isSupabaseConfigured) {
+        const remoteRes = await createRemoteBroadcast({
+          tag: input.tag,
+          title,
+          body,
+          isPastorsOnly,
+        });
+        if (!remoteRes.ok || !remoteRes.post) {
+          return {
+            ok: false,
+            error: remoteRes.error ?? 'No se pudo publicar el aviso en la nube.',
+          };
+        }
+
+        const savedPost = remoteRes.post;
+        setCustomBroadcasts((prev) => [
+          savedPost,
+          ...prev.filter((p) => p.id !== savedPost.id),
+        ]);
+        return { ok: true };
+      }
+
+      const localizedEntry = { title, body };
+      const newPost: BroadcastPost = {
+        id: makeId('brd'),
+        tag: input.tag,
+        publishedAt: new Date().toISOString(),
+        likes: 0,
+        isPastorsOnly,
+        localized: {
+          es: localizedEntry,
+          en: localizedEntry,
+          pt: localizedEntry,
+          fr: localizedEntry,
+        },
+      };
+
+      setCustomBroadcasts((prev) => [newPost, ...prev]);
+      return { ok: true };
+    },
+    [currentAccount, isAdmin, isModerator, isPastor, t.errors.signInToPost]
+  );
+
+  const deleteBroadcast = useCallback(
+    async (broadcastId: string): Promise<ActionResult> => {
+      if (!currentAccount) {
+        return { ok: false, requiresAuth: true, error: t.errors.signInToPost };
+      }
+      if (!isModerator && !isPastor && !isAdmin) {
+        return {
+          ok: false,
+          error: 'Solo pastores, moderadores y administradores pueden eliminar difusiones.',
+        };
+      }
+
+      if (isSupabaseConfigured) {
+        const res = await deleteRemoteBroadcast(broadcastId);
+        if (!res.ok) {
+          return {
+            ok: false,
+            error: res.error ?? 'No se pudo eliminar la difusión en la nube.',
+          };
+        }
+      }
+
+      setCustomBroadcasts((prev) => prev.filter((post) => post.id !== broadcastId));
+      return { ok: true };
+    },
+    [currentAccount, isAdmin, isModerator, isPastor, t.errors.signInToPost]
+  );
+
   const addCommunityPost = useCallback(
     (input: {
       category: CommunityCategory;
@@ -1246,11 +1372,16 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
 
   const deletePostAsModerator = useCallback(
     (postId: string): ActionResult => {
-      if (!isModerator) return { ok: false, error: 'Requiere modo moderador.' };
+      if (!isModerator && !isPastor && !isAdmin) {
+        return {
+          ok: false,
+          error: 'Solo pastores, moderadores y administradores pueden eliminar mensajes.',
+        };
+      }
       setCommunityPosts((prev) => prev.filter((post) => post.id !== postId));
       return { ok: true };
     },
-    [isModerator]
+    [isAdmin, isModerator, isPastor]
   );
 
   const dismissPostReports = useCallback(
@@ -1343,6 +1474,8 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       toggleVerseLike,
       toggleFavoriteVerse,
       toggleBroadcastLike,
+      publishBroadcast,
+      deleteBroadcast,
       addCommunityPost,
       togglePostSupport,
       addPostComment,
@@ -1406,6 +1539,8 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       toggleVerseLike,
       toggleFavoriteVerse,
       toggleBroadcastLike,
+      publishBroadcast,
+      deleteBroadcast,
       addCommunityPost,
       togglePostSupport,
       addPostComment,

@@ -46,6 +46,7 @@ import {
   getCountryItem,
   type CountryItem,
 } from "../services/countryGeoService";
+import { isSupabaseConfigured } from "../services/supabaseClient";
 
 type Filter = "all" | CommunityCategory;
 const CATEGORIES: CommunityCategory[] = [
@@ -56,7 +57,6 @@ const CATEGORIES: CommunityCategory[] = [
 
 export default function ComunidadScreen() {
   const insets = useSafeAreaInsets();
-  const mersContext = useMers();
   const {
     theme,
     t,
@@ -66,14 +66,21 @@ export default function ComunidadScreen() {
     scSpace,
     accounts,
     currentAccount,
+    isAdmin,
+    isModerator,
+    isPastor,
     communityPosts,
     addCommunityPost,
+    publishBroadcast,
     togglePostSupport,
     addPostComment,
     reportPost,
     deleteOwnPost,
-  } = mersContext;
+    deletePostAsModerator,
+  } = useMers();
 
+  const canPublishBroadcast = isAdmin || isModerator || isPastor;
+  const canDeleteMessages = isAdmin || isModerator || isPastor;
   const isDark = isDarkColor(theme.bg);
   const bottomClearance = getFloatingTabClearance(insets.bottom, scSpace);
   const glassControlBg = withAlpha("#FFFFFF", isDark ? 0.08 : 0.45);
@@ -175,27 +182,28 @@ export default function ComunidadScreen() {
   };
 
   const handleBroadcastPublish = async (
-    payload: BroadcastSubmitPayload,
+    payload: BroadcastSubmitPayload & { isPastorsOnly?: boolean },
   ): Promise<boolean> => {
-    const ctxWithBroadcast = mersContext as typeof mersContext & {
-      publishBroadcast?: (p: BroadcastSubmitPayload) => { ok: boolean; error?: string } | boolean;
-    };
-
-    if (typeof ctxWithBroadcast.publishBroadcast === "function") {
-      const result = ctxWithBroadcast.publishBroadcast(payload);
-      if (typeof result === "object" && result !== null && !result.ok) {
+    const res = await publishBroadcast(payload);
+    if (!res.ok) {
+      if (res.requiresAuth) {
+        askSignIn();
+      } else {
         Alert.alert(
           t.community.couldNotPublish,
-          result.error ?? t.common.openErrorMsg,
+          res.error ?? t.common.openErrorMsg,
         );
-        return false;
       }
-      return true;
+      return false;
     }
 
     Alert.alert(
-      "Difusión lista en UI",
-      "Conecta `publishBroadcast` en MersContext.tsx para guardar el aviso y mostrarlo en Inicio.",
+      "Aviso publicado",
+      isSupabaseConfigured
+        ? payload.isPastorsOnly
+          ? "La difusión se guardó en Supabase y solo la podrán leer los pastores (y administradores)."
+          : "La difusión se guardó en Supabase y aparecerá en Inicio para todos."
+        : "Se guardó solo en este teléfono. Revisa el archivo .env y reinicia Expo con -c.",
     );
     return true;
   };
@@ -304,9 +312,11 @@ export default function ComunidadScreen() {
           </SlideButton>
         </FadeSlideIn>
 
-        <FadeSlideIn delay={35}>
-          <BroadcastComposerCard onPublish={handleBroadcastPublish} />
-        </FadeSlideIn>
+        {canPublishBroadcast ? (
+          <FadeSlideIn delay={35}>
+            <BroadcastComposerCard onPublish={handleBroadcastPublish} />
+          </FadeSlideIn>
+        ) : null}
 
         <FadeSlideIn delay={50}>
           <ScrollView
@@ -626,7 +636,7 @@ export default function ComunidadScreen() {
                     </SlideButton>
 
                     <View style={styles.rightActions}>
-                      {isMine ? (
+                      {isMine || canDeleteMessages ? (
                         <Pressable
                           hitSlop={8}
                           onPress={() =>
@@ -638,7 +648,19 @@ export default function ComunidadScreen() {
                                 {
                                   text: t.community.deleteBtn,
                                   style: "destructive",
-                                  onPress: () => deleteOwnPost(post.id),
+                                  onPress: () => {
+                                    if (canDeleteMessages && !isMine) {
+                                      const res = deletePostAsModerator(post.id);
+                                      if (!res.ok) {
+                                        Alert.alert(
+                                          t.community.deleteTitle,
+                                          res.error ?? t.common.openErrorMsg,
+                                        );
+                                      }
+                                    } else {
+                                      deleteOwnPost(post.id);
+                                    }
+                                  },
                                 },
                               ],
                             )
@@ -1235,4 +1257,4 @@ const styles = StyleSheet.create({
   switchLabel: { fontWeight: "700" },
   publishBtn: { borderRadius: 12, alignItems: "center" },
   publishBtnText: { fontWeight: "800" },
-}); 
+});
