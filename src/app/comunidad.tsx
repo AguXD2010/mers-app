@@ -1,11 +1,14 @@
+import * as Notifications from 'expo-notifications';
 import { Ionicons } from "@expo/vector-icons";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert,
-  KeyboardAvoidingView,
+  Animated,
+  Easing,
+  Keyboard,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -51,6 +54,28 @@ import { isSupabaseConfigured } from "../services/supabaseClient";
 type Filter = "all" | CommunityCategory;
 type CountrySource = "ip" | "manual" | "locale";
 
+interface NoticeState {
+  title: string;
+  message: string;
+  primaryLabel: string;
+  secondaryLabel?: string;
+  destructive?: boolean;
+  onPrimary?: () => void;
+}
+
+const WHATSAPP_CHANNEL_URL =
+  "https://whatsapp.com/channel/0029Vb8J9r9Jpe8XUA1Y7g0i";
+
+async function notifyAdminCommunityEvent(title: string, body: string) {
+  try {
+    await Notifications.scheduleNotificationAsync({
+      content: { title, body, sound: true },
+      trigger: null,
+    });
+  } catch {
+    // Silencioso si el dispositivo no otorgó permisos
+  }
+}
 const CATEGORIES: CommunityCategory[] = [
   "peticion",
   "agradecimiento",
@@ -103,17 +128,50 @@ export default function ComunidadScreen() {
   const [draftText, setDraftText] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPrivateForPastors, setIsPrivateForPastors] = useState(false);
-
   const [openCommentsPostId, setOpenCommentsPostId] = useState<string | null>(
     null,
   );
   const [commentText, setCommentText] = useState("");
+  const [notice, setNotice] = useState<NoticeState | null>(null);
 
   const switchScale = Math.min(1.16, Math.max(1, uiScale));
   const [countryCode, setCountryCode] = useState("CL");
   const [countrySource, setCountrySource] = useState<CountrySource>("locale");
   const [detectingIp, setDetectingIp] = useState(false);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
+
+  const keyboardOffset = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    // En Android, el sistema suele redimensionar la ventana del Modal solo;
+    // desplazar además con translateY causa el bug de "se va para arriba".
+    if (Platform.OS !== "ios") return;
+
+    const showSub = Keyboard.addListener("keyboardWillShow", (e) => {
+      const h = e.endCoordinates?.height ?? 0;
+      const moveY = -Math.max(0, h - Math.max(insets.bottom, 8));
+      Animated.timing(keyboardOffset, {
+        toValue: moveY,
+        duration: e.duration ?? 240,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+
+    const hideSub = Keyboard.addListener("keyboardWillHide", (e) => {
+      Animated.timing(keyboardOffset, {
+        toValue: 0,
+        duration: e?.duration ?? 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [insets.bottom, keyboardOffset]);
 
   const triggerIpDetect = async (force = false) => {
     setDetectingIp(true);
@@ -149,10 +207,13 @@ export default function ComunidadScreen() {
   }, [communityPosts, currentAccount?.id, filter]);
 
   const askSignIn = () => {
-    Alert.alert(t.common.accountRequiredTitle, t.community.signInToComment, [
-      { text: t.common.cancel, style: "cancel" },
-      { text: t.common.goToProfile, onPress: () => router.push("/perfil") },
-    ]);
+    setNotice({
+      title: t.common.accountRequiredTitle,
+      message: t.community.signInToComment,
+      secondaryLabel: t.common.cancel,
+      primaryLabel: t.common.goToProfile,
+      onPrimary: () => router.push("/perfil"),
+    });
   };
 
   const handleOpenComposer = () => {
@@ -160,6 +221,7 @@ export default function ComunidadScreen() {
       askSignIn();
       return;
     }
+    keyboardOffset.setValue(0);
     setComposerOpen(true);
   };
 
@@ -179,15 +241,17 @@ export default function ComunidadScreen() {
       postPayload as Parameters<typeof addCommunityPost>[0],
     );
     if (!res.ok) {
-      Alert.alert(
-        t.community.couldNotPublish,
-        res.error ?? t.common.openErrorMsg,
-      );
+      setNotice({
+        title: t.community.couldNotPublish,
+        message: res.error ?? t.common.openErrorMsg,
+        primaryLabel: "Entendido",
+      });
       return;
     }
     setDraftText("");
     setIsAnonymous(false);
     setIsPrivateForPastors(false);
+    Keyboard.dismiss();
     setComposerOpen(false);
   };
 
@@ -199,22 +263,24 @@ export default function ComunidadScreen() {
       if (res.requiresAuth) {
         askSignIn();
       } else {
-        Alert.alert(
-          t.community.couldNotPublish,
-          res.error ?? t.common.openErrorMsg,
-        );
+        setNotice({
+          title: t.community.couldNotPublish,
+          message: res.error ?? t.common.openErrorMsg,
+          primaryLabel: "Entendido",
+        });
       }
       return false;
     }
 
-    Alert.alert(
-      "Aviso publicado",
-      isSupabaseConfigured
+    setNotice({
+      title: "Aviso publicado",
+      message: isSupabaseConfigured
         ? payload.isPastorsOnly
           ? "La difusión se guardó en Supabase y solo la podrán leer los pastores (y administradores)."
           : "La difusión se guardó en Supabase y aparecerá en Inicio para todos."
         : "Se guardó solo en este teléfono. Revisa el archivo .env y reinicia Expo con -c.",
-    );
+      primaryLabel: "Perfecto",
+    });
     return true;
   };
 
@@ -223,32 +289,36 @@ export default function ComunidadScreen() {
     if (!res.ok) {
       if (res.requiresAuth) askSignIn();
       else
-        Alert.alert(
-          t.community.commentTitle,
-          res.error ?? t.common.openErrorMsg,
-        );
+        setNotice({
+          title: t.community.commentTitle,
+          message: res.error ?? t.common.openErrorMsg,
+          primaryLabel: "Entendido",
+        });
       return;
     }
     setCommentText("");
   };
 
   const handleReport = (postId: string) => {
-    Alert.alert(t.community.reportTitle, t.community.reportMsg, [
-      { text: t.common.cancel, style: "cancel" },
-      {
-        text: t.community.reportBtn,
-        style: "destructive",
-        onPress: () => {
-          const res = reportPost(postId);
-          if (res.requiresAuth) askSignIn();
-          else
-            Alert.alert(
-              t.community.reportThanksTitle,
-              t.community.reportThanksMsg,
-            );
-        },
+    setNotice({
+      title: t.community.reportTitle,
+      message: t.community.reportMsg,
+      secondaryLabel: t.common.cancel,
+      primaryLabel: t.community.reportBtn,
+      destructive: true,
+      onPrimary: () => {
+        const res = reportPost(postId);
+        if (res.requiresAuth) {
+          askSignIn();
+        } else {
+          setNotice({
+            title: t.community.reportThanksTitle,
+            message: t.community.reportThanksMsg,
+            primaryLabel: "Entendido",
+          });
+        }
       },
-    ]);
+    });
   };
 
   return (
@@ -257,7 +327,7 @@ export default function ComunidadScreen() {
       style={[styles.safeArea, { backgroundColor: theme.bg }]}
     >
       <GlassAmbientOrbs
-        primary={theme.primary}
+        primary={theme.gold}
         secondary={theme.secondary}
         glow={theme.accentGlow}
       />
@@ -280,7 +350,7 @@ export default function ComunidadScreen() {
             <Text
               style={[
                 styles.title,
-                { color: theme.text, fontSize: scFont(24) },
+                { color: theme.gold, fontSize: scFont(24) },
               ]}
             >
               {t.community.title}
@@ -298,7 +368,9 @@ export default function ComunidadScreen() {
             style={[
               styles.newBtn,
               {
-                backgroundColor: theme.primary,
+                backgroundColor: theme.goldSoft,
+                borderColor: theme.goldBorder,
+                borderWidth: 1,
                 paddingHorizontal: scSpace(14),
                 paddingVertical: scSpace(9),
               },
@@ -308,20 +380,63 @@ export default function ComunidadScreen() {
             <Ionicons
               name="add"
               size={Math.round(scFont(18))}
-              color={theme.primaryText}
+              color={theme.gold}
             />
             <Text
               numberOfLines={1}
               style={[
                 styles.newBtnText,
-                { color: theme.primaryText, fontSize: scFont(13) },
+                { color: theme.gold, fontSize: scFont(13) },
               ]}
             >
               {t.community.write}
             </Text>
           </SlideButton>
         </FadeSlideIn>
-
+        <FadeSlideIn delay={20}>
+          <Pressable
+            onPress={() => Linking.openURL(WHATSAPP_CHANNEL_URL).catch(() => undefined)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.84 : 1 })}
+          >
+            <GlassCard
+              radius={18}
+              isDark={isDark}
+              surfaceColor={theme.surface}
+              borderColor={theme.goldBorder}
+              intensity={30}
+              contentStyle={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: scSpace(12),
+                padding: scSpace(14),
+              }}
+            >
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12,
+                  backgroundColor: theme.goldSoft,
+                  borderWidth: 1,
+                  borderColor: theme.goldBorder,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <Ionicons name="logo-whatsapp" size={22} color={theme.gold} />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={{ color: theme.gold, fontSize: scFont(14), fontWeight: "800" }}>
+                  Canal de WhatsApp
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: scFont(12) }}>
+                  Únete para recibir avisos y novedades de la comunidad
+                </Text>
+              </View>
+              <Ionicons name="open-outline" size={18} color={theme.gold} />
+            </GlassCard>
+          </Pressable>
+        </FadeSlideIn>
         {canPublishBroadcast ? (
           <FadeSlideIn delay={35}>
             <BroadcastComposerCard onPublish={handleBroadcastPublish} />
@@ -341,13 +456,13 @@ export default function ComunidadScreen() {
                   key={f.key}
                   onPress={() => setFilter(f.key)}
                   sheenColor={
-                    active ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.18)"
+                    active ? "rgba(212,175,55,0.28)" : "rgba(255,255,255,0.18)"
                   }
                   style={[
                     styles.chip,
                     {
-                      backgroundColor: active ? theme.primary : glassChipBg,
-                      borderColor: active ? theme.primary : glassChipBorder,
+                      backgroundColor: active ? theme.goldSoft : glassChipBg,
+                      borderColor: active ? theme.goldBorder : glassChipBorder,
                       paddingHorizontal: scSpace(14),
                       paddingVertical: scSpace(7),
                     },
@@ -357,7 +472,7 @@ export default function ComunidadScreen() {
                     style={[
                       styles.chipText,
                       {
-                        color: active ? theme.primaryText : theme.textSoft,
+                        color: active ? theme.gold : theme.textSoft,
                         fontSize: scFont(13),
                       },
                     ]}
@@ -376,6 +491,7 @@ export default function ComunidadScreen() {
               radius={20}
               isDark={isDark}
               surfaceColor={theme.surface}
+              borderColor={theme.goldBorder}
               intensity={30}
               contentStyle={[
                 styles.emptyInner,
@@ -385,12 +501,12 @@ export default function ComunidadScreen() {
               <Ionicons
                 name="chatbubbles-outline"
                 size={Math.round(scFont(26))}
-                color={theme.textMuted}
+                color={theme.gold}
               />
               <Text
                 style={[
                   styles.emptyTitle,
-                  { color: theme.text, fontSize: scFont(15) },
+                  { color: theme.gold, fontSize: scFont(15) },
                 ]}
               >
                 {t.community.emptyTitle}
@@ -430,8 +546,8 @@ export default function ComunidadScreen() {
                   surfaceColor={theme.surface}
                   borderColor={
                     post.isPrivateForPastors
-                      ? withAlpha(theme.primary, 0.55)
-                      : undefined
+                      ? theme.goldBorder
+                      : withAlpha(theme.gold, 0.24)
                   }
                   intensity={32}
                   contentStyle={{ padding: scSpace(15), gap: scSpace(10) }}
@@ -464,8 +580,8 @@ export default function ComunidadScreen() {
                           style={[
                             styles.countryBadge,
                             {
-                              backgroundColor: glassControlBg,
-                              borderColor: glassControlBorder,
+                              backgroundColor: theme.goldSoft,
+                              borderColor: theme.goldBorder,
                             },
                           ]}
                         >
@@ -474,9 +590,9 @@ export default function ComunidadScreen() {
                           </Text>
                           <Text
                             style={{
-                              color: theme.textSoft,
+                              color: theme.gold,
                               fontSize: scFont(10.5),
-                              fontWeight: "700",
+                              fontWeight: "800",
                             }}
                           >
                             {postCountry.code}
@@ -489,20 +605,20 @@ export default function ComunidadScreen() {
                           style={[
                             styles.privateBadge,
                             {
-                              backgroundColor: withAlpha(theme.primary, 0.14),
-                              borderColor: withAlpha(theme.primary, 0.35),
+                              backgroundColor: theme.goldSoft,
+                              borderColor: theme.goldBorder,
                             },
                           ]}
                         >
                           <Ionicons
                             name="lock-closed-outline"
                             size={Math.round(scFont(12))}
-                            color={theme.primary}
+                            color={theme.gold}
                           />
                           <Text
                             style={[
                               styles.privateText,
-                              { color: theme.primary, fontSize: scFont(11) },
+                              { color: theme.gold, fontSize: scFont(11) },
                             ]}
                           >
                             {t.community.onlyPastors}
@@ -522,9 +638,7 @@ export default function ComunidadScreen() {
                           ? theme.surfaceAlt
                           : (authorAcc?.accentColor ?? theme.secondary)
                       }
-                      ringColor={
-                        post.isAnonymous ? theme.border : theme.primary
-                      }
+                      ringColor={theme.gold}
                     />
                     <View style={styles.flexOne}>
                       <Text
@@ -567,7 +681,7 @@ export default function ComunidadScreen() {
                     style={[
                       styles.actionsBar,
                       {
-                        borderTopColor: withAlpha(theme.border, 0.8),
+                        borderTopColor: withAlpha(theme.gold, 0.22),
                         gap: scSpace(10),
                         paddingTop: scSpace(10),
                       },
@@ -582,7 +696,7 @@ export default function ComunidadScreen() {
                             : glassControlBg,
                           borderColor: supported
                             ? "rgba(248, 113, 113, 0.55)"
-                            : glassControlBorder,
+                            : theme.goldBorder,
                           paddingVertical: scSpace(3),
                           paddingHorizontal: scSpace(9),
                         },
@@ -597,24 +711,24 @@ export default function ComunidadScreen() {
                         activeIcon="heart"
                         inactiveIcon="heart-outline"
                         activeColor="#F87171"
-                        inactiveColor={theme.textMuted}
+                        inactiveColor={theme.gold}
                         size={Math.round(scFont(16))}
                         label={`${t.community.amen} (${post.supportCount})`}
-                        labelColor={supported ? "#F87171" : theme.textSoft}
+                        labelColor={supported ? "#F87171" : theme.gold}
                       />
                     </View>
 
                     <SlideButton
-                      sheenColor="rgba(255,255,255,0.16)"
+                      sheenColor="rgba(212,175,55,0.22)"
                       style={[
                         styles.actionItem,
                         {
                           backgroundColor: showComments
-                            ? theme.secondarySoft
+                            ? theme.goldSoft
                             : glassControlBg,
                           borderColor: showComments
-                            ? withAlpha(theme.secondary, 0.5)
-                            : glassControlBorder,
+                            ? theme.goldBorder
+                            : withAlpha(theme.gold, 0.3),
                           paddingHorizontal: scSpace(10),
                           paddingVertical: scSpace(6),
                         },
@@ -628,15 +742,13 @@ export default function ComunidadScreen() {
                           showComments ? "chatbubble" : "chatbubble-outline"
                         }
                         size={Math.round(scFont(15))}
-                        color={showComments ? theme.secondary : theme.textMuted}
+                        color={theme.gold}
                       />
                       <Text
                         style={[
                           styles.actionLabel,
                           {
-                            color: showComments
-                              ? theme.secondary
-                              : theme.textSoft,
+                            color: theme.gold,
                             fontSize: scFont(12.5),
                           },
                         ]}
@@ -650,36 +762,34 @@ export default function ComunidadScreen() {
                         <Pressable
                           hitSlop={8}
                           onPress={() =>
-                            Alert.alert(
-                              t.community.deleteTitle,
-                              t.community.deleteMsg,
-                              [
-                                { text: t.common.cancel, style: "cancel" },
-                                {
-                                  text: t.community.deleteBtn,
-                                  style: "destructive",
-                                  onPress: () => {
-                                    if (canDeleteMessages && !isMine) {
-                                      const res = deletePostAsModerator(post.id);
-                                      if (!res.ok) {
-                                        Alert.alert(
-                                          t.community.deleteTitle,
-                                          res.error ?? t.common.openErrorMsg,
-                                        );
-                                      }
-                                    } else {
-                                      deleteOwnPost(post.id);
-                                    }
-                                  },
-                                },
-                              ],
-                            )
+                            setNotice({
+                              title: t.community.deleteTitle,
+                              message: t.community.deleteMsg,
+                              secondaryLabel: t.common.cancel,
+                              primaryLabel: t.community.deleteBtn,
+                              destructive: true,
+                              onPrimary: () => {
+                                if (canDeleteMessages && !isMine) {
+                                  const res = deletePostAsModerator(post.id);
+                                  if (!res.ok) {
+                                    setNotice({
+                                      title: t.community.deleteTitle,
+                                      message:
+                                        res.error ?? t.common.openErrorMsg,
+                                      primaryLabel: "Entendido",
+                                    });
+                                  }
+                                } else {
+                                  deleteOwnPost(post.id);
+                                }
+                              },
+                            })
                           }
                         >
                           <Ionicons
                             name="trash-outline"
                             size={Math.round(scFont(16))}
-                            color={theme.textMuted}
+                            color={theme.gold}
                           />
                         </Pressable>
                       ) : (
@@ -690,7 +800,7 @@ export default function ComunidadScreen() {
                           <Ionicons
                             name="flag-outline"
                             size={Math.round(scFont(16))}
-                            color={theme.textMuted}
+                            color={theme.gold}
                           />
                         </Pressable>
                       )}
@@ -702,7 +812,7 @@ export default function ComunidadScreen() {
                       style={[
                         styles.commentsBox,
                         {
-                          borderTopColor: withAlpha(theme.border, 0.8),
+                          borderTopColor: withAlpha(theme.gold, 0.22),
                           paddingTop: scSpace(10),
                           gap: scSpace(8),
                         },
@@ -715,7 +825,7 @@ export default function ComunidadScreen() {
                             styles.commentRow,
                             {
                               backgroundColor: glassControlBg,
-                              borderColor: glassControlBorder,
+                              borderColor: withAlpha(theme.gold, 0.24),
                               padding: scSpace(10),
                               gap: scSpace(2),
                             },
@@ -724,7 +834,7 @@ export default function ComunidadScreen() {
                           <Text
                             style={[
                               styles.commentAuthor,
-                              { color: theme.primary, fontSize: scFont(11) },
+                              { color: theme.gold, fontSize: scFont(11) },
                             ]}
                           >
                             {c.authorLabel}
@@ -757,7 +867,7 @@ export default function ComunidadScreen() {
                             styles.commentInput,
                             {
                               backgroundColor: glassControlBg,
-                              borderColor: glassControlBorder,
+                              borderColor: withAlpha(theme.gold, 0.3),
                               color: theme.text,
                               paddingHorizontal: scSpace(12),
                               paddingVertical: scSpace(8),
@@ -769,7 +879,7 @@ export default function ComunidadScreen() {
                           style={[
                             styles.sendIconBtn,
                             {
-                              backgroundColor: theme.primary,
+                              backgroundColor: theme.gold,
                               width: scSpace(36),
                               height: scSpace(36),
                             },
@@ -779,7 +889,7 @@ export default function ComunidadScreen() {
                           <Ionicons
                             name="send"
                             size={Math.round(scFont(16))}
-                            color={theme.primaryText}
+                            color={isDark ? "#0C0C0D" : "#FFFFFF"}
                           />
                         </SlideButton>
                       </View>
@@ -792,22 +902,31 @@ export default function ComunidadScreen() {
         )}
       </ScrollView>
 
-      {/* Modal flotante de vidrio: nueva publicación */}
+      {/* Modal flotante de vidrio: nueva publicación (sin doble desplazamiento en Android) */}
       <Modal
         visible={composerOpen}
         transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setComposerOpen(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.backdrop}
-        >
-          <View
+        <View style={styles.backdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => {
+              Keyboard.dismiss();
+              setComposerOpen(false);
+            }}
+          />
+          <Animated.View
             style={[
               styles.sheetShadow,
               {
-                marginBottom: Math.max(insets.bottom, 16),
+                marginBottom: Math.max(insets.bottom, 14),
+                transform:
+                  Platform.OS === "ios"
+                    ? [{ translateY: keyboardOffset }]
+                    : [],
                 ...(Platform.OS === "ios"
                   ? {
                       shadowColor: "#000000",
@@ -822,7 +941,7 @@ export default function ComunidadScreen() {
             <View
               style={[
                 styles.sheetGlassClip,
-                { borderColor: withAlpha(theme.borderStrong, 0.9) },
+                { borderColor: theme.goldBorder },
               ]}
             >
               <BlurView
@@ -836,7 +955,7 @@ export default function ComunidadScreen() {
                   {
                     backgroundColor: withAlpha(
                       theme.surface,
-                      isDark ? 0.94 : 0.98,
+                      isDark ? 0.96 : 0.98,
                     ),
                   },
                 ]}
@@ -846,12 +965,12 @@ export default function ComunidadScreen() {
                 colors={
                   isDark
                     ? [
-                        "rgba(255,255,255,0.12)",
+                        "rgba(229,193,88,0.14)",
                         "rgba(255,255,255,0.025)",
                         "rgba(255,255,255,0)",
                       ]
                     : [
-                        "rgba(255,255,255,0.52)",
+                        "rgba(176,132,24,0.14)",
                         "rgba(255,255,255,0.14)",
                         "rgba(255,255,255,0)",
                       ]
@@ -860,47 +979,36 @@ export default function ComunidadScreen() {
                 end={{ x: 0.7, y: 0.9 }}
                 style={StyleSheet.absoluteFill}
               />
-              <View
-                pointerEvents="none"
-                style={[
-                  styles.glassHairline,
-                  {
-                    backgroundColor: isDark
-                      ? "rgba(255,255,255,0.22)"
-                      : "rgba(255,255,255,0.75)",
-                  },
-                ]}
-              />
 
               <View
                 style={[
                   styles.sheetInner,
-                  { padding: scSpace(20), gap: scSpace(14) },
+                  { padding: scSpace(18), gap: scSpace(12) },
                 ]}
               >
                 <View style={styles.rowBetween}>
                   <Text
                     style={[
                       styles.sheetTitle,
-                      { color: theme.text, fontSize: scFont(18) },
+                      { color: theme.gold, fontSize: scFont(18) },
                     ]}
                   >
                     {t.community.modalTitle}
                   </Text>
                   <Pressable hitSlop={8} onPress={() => setComposerOpen(false)}>
                     <Ionicons
-                      name="close"
-                      size={Math.round(scFont(22))}
-                      color={theme.textMuted}
+                      name="close-circle"
+                      size={Math.round(scFont(24))}
+                      color={theme.gold}
                     />
                   </Pressable>
                 </View>
 
                 <ScrollView
-                  style={styles.sheetScroll}
-                  showsVerticalScrollIndicator={false}
+                  showsVerticalScrollIndicator
                   keyboardShouldPersistTaps="handled"
-                  contentContainerStyle={{ gap: scSpace(14) }}
+                  style={styles.sheetScroll}
+                  contentContainerStyle={{ gap: scSpace(12), paddingBottom: 6 }}
                 >
                   <View style={[styles.catSelector, { gap: scSpace(8) }]}>
                     {CATEGORIES.map((cat) => {
@@ -910,7 +1018,7 @@ export default function ComunidadScreen() {
                         <SlideButton
                           key={cat}
                           onPress={() => setCategory(cat)}
-                          sheenColor="rgba(255,255,255,0.22)"
+                          sheenColor="rgba(212,175,55,0.25)"
                           style={[
                             styles.catOption,
                             {
@@ -919,7 +1027,7 @@ export default function ComunidadScreen() {
                                 : glassControlBg,
                               borderColor: selected
                                 ? meta.border
-                                : glassControlBorder,
+                                : withAlpha(theme.gold, 0.25),
                               paddingVertical: scSpace(9),
                               paddingHorizontal: scSpace(6),
                             },
@@ -929,7 +1037,7 @@ export default function ComunidadScreen() {
                             style={[
                               styles.catOptionText,
                               {
-                                color: selected ? meta.color : theme.textMuted,
+                                color: selected ? meta.color : theme.textSoft,
                                 fontSize: scFont(12),
                               },
                             ]}
@@ -947,7 +1055,7 @@ export default function ComunidadScreen() {
                       styles.countryPickerBar,
                       {
                         backgroundColor: glassControlBg,
-                        borderColor: glassControlBorder,
+                        borderColor: theme.goldBorder,
                       },
                     ]}
                   >
@@ -977,7 +1085,7 @@ export default function ComunidadScreen() {
                     <Ionicons
                       name="chevron-forward"
                       size={18}
-                      color={theme.textMuted}
+                      color={theme.gold}
                     />
                   </Pressable>
 
@@ -993,9 +1101,9 @@ export default function ComunidadScreen() {
                       styles.textArea,
                       {
                         backgroundColor: glassControlBg,
-                        borderColor: glassControlBorder,
+                        borderColor: withAlpha(theme.gold, 0.35),
                         color: theme.text,
-                        minHeight: scSpace(110),
+                        minHeight: scSpace(100),
                         padding: scSpace(12),
                         fontSize: scFont(14),
                       },
@@ -1015,10 +1123,10 @@ export default function ComunidadScreen() {
                     <SlidingSwitch
                       value={isAnonymous}
                       onValueChange={setIsAnonymous}
-                      activeColor={theme.primary}
+                      activeColor={theme.gold}
                       inactiveColor={glassControlBg}
                       borderColor={glassControlBorder}
-                      activeBorderColor={theme.primary}
+                      activeBorderColor={theme.gold}
                       thumbColor="#FFFFFF"
                       scale={switchScale}
                     />
@@ -1046,10 +1154,10 @@ export default function ComunidadScreen() {
                     <SlidingSwitch
                       value={isPrivateForPastors}
                       onValueChange={setIsPrivateForPastors}
-                      activeColor={theme.primary}
+                      activeColor={theme.gold}
                       inactiveColor={glassControlBg}
                       borderColor={glassControlBorder}
-                      activeBorderColor={theme.primary}
+                      activeBorderColor={theme.gold}
                       thumbColor="#FFFFFF"
                       scale={switchScale}
                     />
@@ -1059,7 +1167,7 @@ export default function ComunidadScreen() {
                     style={[
                       styles.publishBtn,
                       {
-                        backgroundColor: theme.primary,
+                        backgroundColor: theme.gold,
                         paddingVertical: scSpace(13),
                       },
                     ]}
@@ -1068,7 +1176,10 @@ export default function ComunidadScreen() {
                     <Text
                       style={[
                         styles.publishBtnText,
-                        { color: theme.primaryText, fontSize: scFont(15) },
+                        {
+                          color: isDark ? "#0C0C0D" : "#FFFFFF",
+                          fontSize: scFont(15),
+                        },
                       ]}
                     >
                       {t.community.publish}
@@ -1077,8 +1188,101 @@ export default function ComunidadScreen() {
                 </ScrollView>
               </View>
             </View>
+          </Animated.View>
+        </View>
+      </Modal>
+
+      {/* Pop-up de aviso con estilo MERS */}
+      <Modal
+        visible={notice !== null}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => setNotice(null)}
+      >
+        <View style={styles.noticeBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setNotice(null)}
+          />
+          <View
+            style={[
+              styles.noticeCard,
+              {
+                backgroundColor: theme.surface,
+                borderColor: notice?.destructive
+                  ? withAlpha(theme.live, 0.55)
+                  : theme.goldBorder,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.noticeTitle,
+                {
+                  color: notice?.destructive ? theme.live : theme.gold,
+                  fontSize: scFont(17),
+                },
+              ]}
+            >
+              {notice?.title}
+            </Text>
+            <Text
+              style={[
+                styles.noticeBody,
+                { color: theme.textSoft, fontSize: scFont(14) },
+              ]}
+            >
+              {notice?.message}
+            </Text>
+            <View style={styles.noticeActions}>
+              {notice?.secondaryLabel ? (
+                <Pressable
+                  style={[
+                    styles.noticeSecondaryBtn,
+                    {
+                      backgroundColor: glassControlBg,
+                      borderColor: glassControlBorder,
+                    },
+                  ]}
+                  onPress={() => setNotice(null)}
+                >
+                  <Text style={{ color: theme.textSoft, fontWeight: "700" }}>
+                    {notice.secondaryLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
+              <Pressable
+                style={[
+                  styles.noticePrimaryBtn,
+                  {
+                    backgroundColor: notice?.destructive
+                      ? theme.live
+                      : theme.gold,
+                  },
+                ]}
+                onPress={() => {
+                  const action = notice?.onPrimary;
+                  setNotice(null);
+                  action?.();
+                }}
+              >
+                <Text
+                  style={{
+                    color: notice?.destructive
+                      ? "#FFFFFF"
+                      : isDark
+                        ? "#0C0C0D"
+                        : "#FFFFFF",
+                    fontWeight: "800",
+                  }}
+                >
+                  {notice?.primaryLabel}
+                </Text>
+              </Pressable>
+            </View>
           </View>
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
 
       <CountryPickerModal
@@ -1206,33 +1410,24 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.52)",
+    backgroundColor: "rgba(0,0,0,0.58)",
     justifyContent: "flex-end",
   },
   sheetShadow: {
     marginHorizontal: 14,
-    maxHeight: "88%",
-    flexShrink: 1,
+    maxHeight: "82%",
     borderRadius: 28,
   },
   sheetGlassClip: {
     borderRadius: 28,
     borderWidth: 1,
     overflow: "hidden",
-    flexShrink: 1,
-  },
-  glassHairline: {
-    position: "absolute",
-    top: 0,
-    left: 20,
-    right: 20,
-    height: StyleSheet.hairlineWidth,
   },
   sheetInner: {
     flexShrink: 1,
   },
   sheetScroll: {
-    flexShrink: 1,
+    flexGrow: 0,
   },
   sheetTitle: { fontWeight: "800", flexShrink: 1 },
   catSelector: { flexDirection: "row", flexWrap: "wrap" },
@@ -1267,4 +1462,35 @@ const styles = StyleSheet.create({
   switchLabel: { fontWeight: "700" },
   publishBtn: { borderRadius: 12, alignItems: "center" },
   publishBtnText: { fontWeight: "800" },
+  noticeBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.68)",
+    justifyContent: "center",
+    padding: 20,
+  },
+  noticeCard: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 20,
+    gap: 12,
+  },
+  noticeTitle: { fontWeight: "800" },
+  noticeBody: { lineHeight: 21 },
+  noticeActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 4,
+  },
+  noticeSecondaryBtn: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  noticePrimaryBtn: {
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
 });

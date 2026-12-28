@@ -473,7 +473,7 @@ export default function HomeScreen() {
                   },
                 ]}
               >
-                <Ionicons name="globe-outline" size={14} color={theme.text} />
+                <Ionicons name="globe-outline" size={14} color={theme.gold} />
                 <Text
                   style={[
                     styles.langBtnText,
@@ -683,7 +683,7 @@ export default function HomeScreen() {
                   <Ionicons
                     name="headset-outline"
                     size={17}
-                    color={theme.text}
+                    color={theme.gold}
                   />
                   <Text
                     numberOfLines={1}
@@ -766,7 +766,7 @@ export default function HomeScreen() {
                   <Ionicons
                     name="refresh-outline"
                     size={16}
-                    color={theme.textSoft}
+                    color={theme.gold}
                   />
                 )}
               </ScalePressable>
@@ -842,7 +842,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="megaphone-outline"
                         size={12}
-                        color={theme.secondary}
+                        color={theme.gold}
                       />
                       <Text
                         style={[
@@ -864,7 +864,7 @@ export default function HomeScreen() {
                         <Ionicons
                           name="lock-closed-outline"
                           size={12}
-                          color={theme.primary}
+                          color={theme.gold}
                         />
                         <Text
                           style={[
@@ -932,7 +932,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="trash-outline"
                         size={Math.round(scFont(17))}
-                        color={theme.textMuted}
+                        color={theme.gold}
                       />
                     </Pressable>
                   ) : null}
@@ -971,7 +971,7 @@ export default function HomeScreen() {
                 <Ionicons
                   name="add-circle-outline"
                   size={14}
-                  color={theme.primary}
+                  color={theme.gold}
                 />
                 <Text
                   style={{
@@ -1034,7 +1034,7 @@ export default function HomeScreen() {
                     <Ionicons
                       name="people-outline"
                       size={12}
-                      color={theme.primary}
+                      color={theme.gold}
                     />
                     <Text
                       numberOfLines={1}
@@ -1056,7 +1056,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="radio-outline"
                         size={12}
-                        color={theme.secondary}
+                        color={theme.gold}
                       />
                       <Text
                         numberOfLines={1}
@@ -1143,7 +1143,7 @@ export default function HomeScreen() {
                     <Ionicons
                       name="people-outline"
                       size={12}
-                      color={theme.primary}
+                      color={theme.gold}
                     />
                     <Text
                       numberOfLines={1}
@@ -1165,7 +1165,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="radio-outline"
                         size={12}
-                        color={theme.secondary}
+                        color={theme.gold}
                       />
                       <Text
                         numberOfLines={1}
@@ -1425,7 +1425,7 @@ export default function HomeScreen() {
                   <Ionicons
                     name="refresh-outline"
                     size={14}
-                    color={theme.primary}
+                    color={theme.gold}
                   />
                   <Text
                     style={{
@@ -1526,7 +1526,7 @@ export default function HomeScreen() {
                 >
                   {t.home.read}
                 </Text>
-                <Ionicons name="open-outline" size={14} color={theme.primary} />
+                <Ionicons name="open-outline" size={14} color={theme.gold} />
               </ScalePressable>
             </View>
           </GlassCard>
@@ -1551,7 +1551,7 @@ export default function HomeScreen() {
                 <Ionicons
                   name="location-outline"
                   size={18}
-                  color={theme.secondary}
+                  color={theme.gold}
                 />
               </View>
               <View style={styles.flexOne}>
@@ -1611,7 +1611,7 @@ export default function HomeScreen() {
                 ]}
                 onPress={shareAddress}
               >
-                <Ionicons name="share-outline" size={16} color={theme.text} />
+                <Ionicons name="share-outline" size={16} color={theme.gold} />
                 <Text
                   numberOfLines={1}
                   style={[
@@ -1719,7 +1719,7 @@ export default function HomeScreen() {
                   },
                 ]}
               >
-                <Ionicons name="call" size={18} color={theme.primary} />
+                <Ionicons name="call" size={18} color={theme.gold} />
                 <Text
                   style={[
                     styles.contactActionText,
@@ -1825,7 +1825,7 @@ export default function HomeScreen() {
                       <Ionicons
                         name="checkmark"
                         size={18}
-                        color={theme.primary}
+                        color={theme.gold}
                       />
                     ) : null}
                   </Pressable>
@@ -1895,7 +1895,7 @@ export default function HomeScreen() {
                 ]}
                 onPress={() => openDirections("google")}
               >
-                <Ionicons name="map-outline" size={18} color={theme.text} />
+                <Ionicons name="map-outline" size={18} color={theme.gold} />
                 <Text
                   style={[
                     styles.sheetBtnText,
@@ -1916,7 +1916,7 @@ export default function HomeScreen() {
                 ]}
                 onPress={() => openDirections("waze")}
               >
-                <Ionicons name="car-outline" size={18} color={theme.text} />
+                <Ionicons name="car-outline" size={18} color={theme.gold} />
                 <Text
                   style={[
                     styles.sheetBtnText,
@@ -1941,7 +1941,7 @@ export default function HomeScreen() {
                   <Ionicons
                     name="compass-outline"
                     size={18}
-                    color={theme.text}
+                    color={theme.gold}
                   />
                   <Text
                     style={[

@@ -246,7 +246,7 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
             },
           ]}
         >
-          <Ionicons name="megaphone-outline" size={16} color={theme.primary} />
+          <Ionicons name="megaphone-outline" size={16} color={theme.gold} />
         </View>
         <View style={styles.flexOne}>
           <Text

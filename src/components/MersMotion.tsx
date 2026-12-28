@@ -1,10 +1,13 @@
 import { BlurView } from 'expo-blur';
+import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useRef } from 'react';
+import { Href, useRouter } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
   Image,
+  PanResponder,
   Platform,
   Pressable,
   StyleProp,
@@ -25,6 +28,15 @@ export function getFloatingTabClearance(
     Math.round(scSpace(FLOATING_TAB_BASE_HEIGHT)) +
     Math.round(scSpace(24))
   );
+}
+
+export function getMersGoldPalette(isDark: boolean) {
+  return {
+    text: isDark ? '#D4BC88' : '#8B6C2E',
+    accent: '#C4AA72',
+    softBg: isDark ? 'rgba(196, 170, 114, 0.14)' : 'rgba(139, 108, 46, 0.10)',
+    border: isDark ? 'rgba(212, 188, 136, 0.34)' : 'rgba(139, 108, 46, 0.28)',
+  };
 }
 
 function parseColorToRgb(color?: string): [number, number, number] | null {
@@ -98,6 +110,98 @@ const OUTER_STYLE_KEYS = new Set<string>([
   'right',
   'zIndex',
 ]);
+
+export function TabSwipeContainer({
+  children,
+  prevRoute = null,
+  nextRoute = null,
+  enabled = true,
+  style,
+}: {
+  children: React.ReactNode;
+  prevRoute?: Href | null;
+  nextRoute?: Href | null;
+  enabled?: boolean;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const router = useRouter();
+  const [translateX] = useState(() => new Animated.Value(0));
+
+  const navRef = useRef({
+    prevRoute,
+    nextRoute,
+    enabled,
+    router,
+  });
+
+  useEffect(() => {
+    navRef.current = { prevRoute, nextRoute, enabled, router };
+  }, [enabled, nextRoute, prevRoute, router]);
+
+  const [panResponder] = useState(() => {
+    const resetSpring = () => {
+      Animated.spring(translateX, {
+        toValue: 0,
+        damping: 20,
+        stiffness: 240,
+        useNativeDriver: true,
+      }).start();
+    };
+
+    const triggerHaptic = () => {
+      if (Platform.OS !== 'web') {
+        Haptics.selectionAsync().catch(() => undefined);
+      }
+    };
+
+    return PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gs) => {
+        const cfg = navRef.current;
+        if (!cfg.enabled || (!cfg.prevRoute && !cfg.nextRoute)) return false;
+        const absX = Math.abs(gs.dx);
+        const absY = Math.abs(gs.dy);
+        return absX > 22 && absX > absY * 1.8;
+      },
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderMove: (_, gs) => {
+        const cfg = navRef.current;
+        const canMove = gs.dx > 0 ? Boolean(cfg.prevRoute) : Boolean(cfg.nextRoute);
+        const factor = canMove ? 0.22 : 0.06;
+        const clamped = Math.max(-44, Math.min(44, gs.dx * factor));
+        translateX.setValue(clamped);
+      },
+      onPanResponderRelease: (_, gs) => {
+        const cfg = navRef.current;
+        const goNext =
+          Boolean(cfg.nextRoute) &&
+          (gs.dx < -72 || (gs.dx < -38 && gs.vx < -0.45));
+        const goPrev =
+          Boolean(cfg.prevRoute) &&
+          (gs.dx > 72 || (gs.dx > 38 && gs.vx > 0.45));
+
+        resetSpring();
+
+        if (goNext && cfg.nextRoute) {
+          triggerHaptic();
+          cfg.router.navigate(cfg.nextRoute);
+        } else if (goPrev && cfg.prevRoute) {
+          triggerHaptic();
+          cfg.router.navigate(cfg.prevRoute);
+        }
+      },
+      onPanResponderTerminate: resetSpring,
+    });
+  });
+
+  return (
+    <Animated.View
+      style={[styles.swipeRoot, style, { transform: [{ translateX }] }]}
+      {...panResponder.panHandlers}
+    >
+      {children}
+    </Animated.View>
+  );
+}
 
 export function FadeSlideIn({
   children,
@@ -602,6 +706,9 @@ export function BrandAvatar({
 }
 
 const styles = StyleSheet.create({
+  swipeRoot: {
+    flex: 1,
+  },
   glassClip: {
     overflow: 'hidden',
     borderWidth: 1,

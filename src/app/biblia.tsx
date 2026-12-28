@@ -19,6 +19,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BibleBookInfoModal } from '../components/BibleBookInfoModal';
 import {
   FadeSlideIn,
   GlassAmbientOrbs,
@@ -74,6 +75,7 @@ const COPY: Record<
     chooseVersion: string;
     versionHint: string;
     dailyJump: string;
+    bookInfo: string;
     streakDays: (n: number) => string;
     offlineBadge: string;
     spanishOnlyNotice: string;
@@ -92,6 +94,7 @@ const COPY: Record<
     compare: string;
     card: string;
     share: string;
+    shareError: string;
     searchTitle: string;
     searchPlaceholder: string;
     searchMinChars: string;
@@ -144,6 +147,7 @@ const COPY: Record<
     chooseVersion: 'Versión de la Biblia',
     versionHint: 'Disponibles vía esBiblia.net',
     dailyJump: 'Pasaje de hoy',
+    bookInfo: 'Ficha del libro',
     streakDays: (n) => `${n} ${n === 1 ? 'día' : 'días'}`,
     offlineBadge: 'Caché offline',
     spanishOnlyNotice: 'Texto disponible en español (esBiblia.net).',
@@ -162,6 +166,7 @@ const COPY: Record<
     compare: 'Comparar',
     card: 'Tarjeta',
     share: 'Compartir',
+    shareError: 'No se pudo abrir el menú para compartir.',
     searchTitle: 'Buscar en la Biblia',
     searchPlaceholder: 'Ej: amor, fe, pastor…',
     searchMinChars: 'Escribe al menos 3 caracteres.',
@@ -213,6 +218,7 @@ const COPY: Record<
     chooseVersion: 'Bible version',
     versionHint: 'Available via esBiblia.net',
     dailyJump: "Today's reading",
+    bookInfo: 'Book info',
     streakDays: (n) => `${n} ${n === 1 ? 'day' : 'days'}`,
     offlineBadge: 'Offline cache',
     spanishOnlyNotice: 'esBiblia.net currently returns Spanish Bible text only.',
@@ -231,6 +237,7 @@ const COPY: Record<
     compare: 'Compare',
     card: 'Card',
     share: 'Share',
+    shareError: 'Could not open the share menu.',
     searchTitle: 'Search the Bible',
     searchPlaceholder: 'Ex: amor, fe, paz…',
     searchMinChars: 'Type at least 3 characters.',
@@ -282,6 +289,7 @@ const COPY: Record<
     chooseVersion: 'Versão da Bíblia',
     versionHint: 'Disponíveis via esBiblia.net',
     dailyJump: 'Leitura de hoje',
+    bookInfo: 'Ficha do livro',
     streakDays: (n) => `${n} ${n === 1 ? 'dia' : 'dias'}`,
     offlineBadge: 'Cache offline',
     spanishOnlyNotice: 'A API esBiblia.net retorna texto bíblico apenas em espanhol.',
@@ -300,6 +308,7 @@ const COPY: Record<
     compare: 'Comparar',
     card: 'Cartão',
     share: 'Compartilhar',
+    shareError: 'Não foi possível abrir o menu de compartilhamento.',
     searchTitle: 'Buscar na Bíblia',
     searchPlaceholder: 'Ex: amor, fe, paz…',
     searchMinChars: 'Digite ao menos 3 caracteres.',
@@ -351,6 +360,7 @@ const COPY: Record<
     chooseVersion: 'Version de la Bible',
     versionHint: 'Disponibles via esBiblia.net',
     dailyJump: 'Lecture du jour',
+    bookInfo: 'Fiche du livre',
     streakDays: (n) => `${n} ${n === 1 ? 'jour' : 'jours'}`,
     offlineBadge: 'Cache hors ligne',
     spanishOnlyNotice: 'esBiblia.net fournit actuellement le texte en espagnol uniquement.',
@@ -369,6 +379,7 @@ const COPY: Record<
     compare: 'Comparer',
     card: 'Carte',
     share: 'Partager',
+    shareError: 'Impossible d’ouvrir le menu de partage.',
     searchTitle: 'Rechercher dans la Bible',
     searchPlaceholder: 'Ex : amor, fe, paz…',
     searchMinChars: 'Saisissez au moins 3 caractères.',
@@ -500,6 +511,7 @@ export default function BibleScreen() {
   const [plansModalOpen, setPlansModalOpen] = useState(false);
   const [expandedPlanId, setExpandedPlanId] = useState<string>('john-21');
   const [prefsModalOpen, setPrefsModalOpen] = useState(false);
+  const [bookInfoOpen, setBookInfoOpen] = useState(false);
 
   const [noteModalOpen, setNoteModalOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
@@ -517,15 +529,88 @@ export default function BibleScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const listOffsetYRef = useRef(0);
   const verseYRef = useRef<Record<number, number>>({});
+  const paragraphHeightRef = useRef(0);
+  const versesRef = useRef<BibleVerse[]>([]);
+  const showVerseNumbersRef = useRef(true);
   const pendingScrollVerseRef = useRef<number | null>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const compareReqIdRef = useRef(0);
 
   const glassControlBg = withAlpha(theme.surfaceAlt, isDark ? 0.56 : 0.72);
   const glassControlBorder = withAlpha('#FFFFFF', isDark ? 0.16 : 0.48);
 
+  const { fontSize, lineHeightScale, serif, showVerseNumbers, versePerLine } = userState.readerPrefs;
+
   useEffect(() => {
-    fetchBibleVersions().then((list) => {
-      if (list.length > 0) setVersions(list);
-    });
+    showVerseNumbersRef.current = showVerseNumbers;
+  }, [showVerseNumbers]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scrollToVerse = useCallback((targetVerse: number) => {
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+    }
+
+    scrollTimerRef.current = setTimeout(() => {
+      const scroller = scrollRef.current as unknown as ScrollableRef | null;
+      const exactY = verseYRef.current[targetVerse];
+      if (typeof exactY === 'number') {
+        scroller?.scrollTo?.({
+          y: Math.max(0, listOffsetYRef.current + exactY - 100),
+          animated: true,
+        });
+        return;
+      }
+
+      // Fallback proporcional cuando versePerLine está en false (modo párrafo)
+      const totalHeight = paragraphHeightRef.current;
+      const currentVerses = versesRef.current;
+      if (totalHeight > 0 && currentVerses.length > 0) {
+        const includeNum = showVerseNumbersRef.current;
+        let totalChars = 0;
+        let charsBefore = 0;
+        let found = false;
+
+        for (const v of currentVerses) {
+          const segmentLen =
+            (includeNum ? String(v.number).length + 1 : 0) + v.text.length + 1;
+          if (v.number === targetVerse) {
+            found = true;
+          }
+          if (!found) {
+            charsBefore += segmentLen;
+          }
+          totalChars += segmentLen;
+        }
+
+        if (found && totalChars > 0) {
+          const estimatedY = (charsBefore / totalChars) * totalHeight;
+          scroller?.scrollTo?.({
+            y: Math.max(0, listOffsetYRef.current + estimatedY - 100),
+            animated: true,
+          });
+        }
+      }
+    }, 260);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchBibleVersions()
+      .then((list) => {
+        if (!cancelled && list.length > 0) setVersions(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -537,49 +622,63 @@ export default function BibleScreen() {
   }, [storeLoaded, initializedPos, userState.lastPosition]);
 
   useEffect(() => {
-    if (!initializedPos) return;
+    if (!storeLoaded || !initializedPos) return;
     let cancelled = false;
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
     verseYRef.current = {};
+    paragraphHeightRef.current = 0;
     setLoading(true);
     setErrorKind(null);
     setSelectedNums([]);
+    setFocusVerse(null);
 
-    fetchBibleChapter(bookId, chapter, versionId, reloadTick > 0).then((res) => {
-      if (cancelled) return;
-      setVerses(res.verses);
-      setFromCache(res.fromCache);
-      setErrorKind(res.error ?? null);
-      setLoading(false);
+    fetchBibleChapter(bookId, chapter, versionId, reloadTick > 0)
+      .then((res) => {
+        if (cancelled) return;
+        versesRef.current = res.verses;
+        setVerses(res.verses);
+        setFromCache(res.fromCache);
+        setErrorKind(res.error ?? null);
+        setLoading(false);
 
-      if (res.verses.length > 0) {
-        recordChapterRead(bookId, chapter, versionId);
-        const targetVerse = pendingScrollVerseRef.current;
-        if (targetVerse) {
-          pendingScrollVerseRef.current = null;
-          setFocusVerse(targetVerse);
-          setSelectedNums([targetVerse]);
-          setTimeout(() => {
-            const y = verseYRef.current[targetVerse];
-            if (typeof y === 'number') {
-              (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
-                y: Math.max(0, listOffsetYRef.current + y - 100),
-                animated: true,
-              });
-            }
-          }, 260);
-        } else {
-          (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
-            y: 0,
-            animated: false,
-          });
+        if (res.verses.length > 0) {
+          if (storeLoaded) {
+            recordChapterRead(bookId, chapter, versionId);
+          }
+          const targetVerse = pendingScrollVerseRef.current;
+          if (targetVerse) {
+            pendingScrollVerseRef.current = null;
+            setFocusVerse(targetVerse);
+            setSelectedNums([targetVerse]);
+            scrollToVerse(targetVerse);
+          } else {
+            (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
+              y: 0,
+              animated: false,
+            });
+          }
         }
-      }
-    });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        versesRef.current = [];
+        setVerses([]);
+        setFromCache(false);
+        setErrorKind('network');
+        setLoading(false);
+      });
 
     return () => {
       cancelled = true;
+      if (scrollTimerRef.current) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
     };
-  }, [bookId, chapter, versionId, initializedPos, reloadTick, recordChapterRead]);
+  }, [bookId, chapter, versionId, storeLoaded, initializedPos, reloadTick, recordChapterRead, scrollToVerse]);
 
   const currentVersion = useMemo(
     () => versions.find((v) => v.id === versionId) ?? versions[0] ?? DEFAULT_VERSIONS[0],
@@ -599,6 +698,8 @@ export default function BibleScreen() {
     [selectedNums, verses]
   );
 
+  const isMultiSelect = selectedVersesData.length > 1;
+
   const selectedRefText = useMemo(
     () => formatVerseSelectionRef(bookId, chapter, selectedNums, language),
     [bookId, chapter, selectedNums, language]
@@ -613,9 +714,23 @@ export default function BibleScreen() {
   const primarySelectedKey = primarySelectedVerse
     ? verseKey(bookId, chapter, primarySelectedVerse.number)
     : '';
-  const isPrimaryBookmarked = primarySelectedKey
-    ? userState.bookmarks.some((b) => b.id === primarySelectedKey)
-    : false;
+  const allSelectedBookmarked = useMemo(
+    () =>
+      selectedVersesData.length > 0 &&
+      selectedVersesData.every((v) =>
+        userState.bookmarks.some((b) => b.id === verseKey(bookId, chapter, v.number))
+      ),
+    [selectedVersesData, userState.bookmarks, bookId, chapter]
+  );
+  const activeHighlightColor = useMemo<HighlightColor | null>(() => {
+    if (selectedVersesData.length === 0) return null;
+    const first = userState.highlights[verseKey(bookId, chapter, selectedVersesData[0].number)]?.color;
+    if (!first) return null;
+    const allSame = selectedVersesData.every(
+      (v) => userState.highlights[verseKey(bookId, chapter, v.number)]?.color === first
+    );
+    return allSame ? first : null;
+  }, [selectedVersesData, userState.highlights, bookId, chapter]);
   const primaryNote = primarySelectedKey ? userState.notes[primarySelectedKey] : undefined;
 
   const filteredBooks = useMemo(() => {
@@ -637,24 +752,42 @@ export default function BibleScreen() {
     [dailyVerse.reference]
   );
 
-  const jumpTo = useCallback((targetBookId: string, targetChapter: number, targetVerse?: number) => {
-    pendingScrollVerseRef.current = targetVerse ?? null;
-    setBookId(targetBookId);
-    setChapter(targetChapter);
-    setReloadTick(0);
-    setPickerOpen(false);
-    setPickerBook(null);
-    setSearchModalOpen(false);
-    setLibraryModalOpen(false);
-    setPlansModalOpen(false);
-  }, []);
+  const jumpTo = useCallback(
+    (targetBookId: string, targetChapter: number, targetVerse?: number) => {
+      setPickerOpen(false);
+      setPickerBook(null);
+      setSearchModalOpen(false);
+      setLibraryModalOpen(false);
+      setPlansModalOpen(false);
+      setBookInfoOpen(false);
 
-  const toggleVerseSelection = (num: number) => {
+      if (
+        targetBookId === bookId &&
+        targetChapter === chapter &&
+        targetVerse &&
+        versesRef.current.length > 0
+      ) {
+        pendingScrollVerseRef.current = null;
+        setFocusVerse(targetVerse);
+        setSelectedNums([targetVerse]);
+        scrollToVerse(targetVerse);
+        return;
+      }
+
+      pendingScrollVerseRef.current = targetVerse ?? null;
+      setBookId(targetBookId);
+      setChapter(targetChapter);
+      setReloadTick(0);
+    },
+    [bookId, chapter, scrollToVerse]
+  );
+
+  const toggleVerseSelection = useCallback((num: number) => {
     setFocusVerse(null);
     setSelectedNums((prev) =>
       prev.includes(num) ? prev.filter((x) => x !== num) : [...prev, num].sort((a, b) => a - b)
     );
-  };
+  }, []);
 
   const handleApplyHighlight = (color: HighlightColor) => {
     if (selectedVersesData.length === 0) return;
@@ -676,18 +809,31 @@ export default function BibleScreen() {
   };
 
   const handleToggleBookmark = () => {
-    if (!primarySelectedVerse) return;
-    toggleBookmark({
-      bookId,
-      chapter,
-      verse: primarySelectedVerse.number,
-      text: primarySelectedVerse.text,
-      version: currentVersion.id,
-    });
+    if (selectedVersesData.length === 0) return;
+    if (allSelectedBookmarked) {
+      for (const v of selectedVersesData) {
+        removeBookmark(verseKey(bookId, chapter, v.number));
+      }
+      return;
+    }
+
+    const existingIds = new Set(userState.bookmarks.map((b) => b.id));
+    for (const v of selectedVersesData) {
+      const id = verseKey(bookId, chapter, v.number);
+      if (!existingIds.has(id)) {
+        toggleBookmark({
+          bookId,
+          chapter,
+          verse: v.number,
+          text: v.text,
+          version: currentVersion.id,
+        });
+      }
+    }
   };
 
   const handleOpenNote = () => {
-    if (!primarySelectedVerse) return;
+    if (!primarySelectedVerse || isMultiSelect) return;
     setNoteDraft(primaryNote?.content ?? '');
     setNoteModalOpen(true);
   };
@@ -706,23 +852,42 @@ export default function BibleScreen() {
   };
 
   const handleOpenCompare = async () => {
-    if (!primarySelectedVerse) return;
+    if (!primarySelectedVerse || isMultiSelect) return;
+    const reqId = ++compareReqIdRef.current;
     setCompareModalOpen(true);
     setCompareLoading(true);
     setCompareItems([]);
-    const list = await fetchVerseComparison(bookId, chapter, primarySelectedVerse.number, versions);
-    setCompareItems(list);
-    setCompareLoading(false);
+    try {
+      const list = await fetchVerseComparison(bookId, chapter, primarySelectedVerse.number, versions);
+      if (reqId === compareReqIdRef.current) {
+        setCompareItems(list);
+      }
+    } catch {
+      if (reqId === compareReqIdRef.current) {
+        setCompareItems([]);
+        Alert.alert(c.compareTitle, c.errorNetwork);
+      }
+    } finally {
+      if (reqId === compareReqIdRef.current) {
+        setCompareLoading(false);
+      }
+    }
   };
 
   const handleShareSelection = async () => {
     if (selectedVersesData.length === 0) return;
     try {
       await Share.share({
+        title: selectedRefText,
         message: `"${selectedBodyText}"\n— ${selectedRefText} (${currentVersion.shortLabel})`,
       });
-    } catch {
-      Alert.alert(c.share, c.errorNetwork);
+    } catch (err) {
+      const errName =
+        err && typeof err === 'object' && 'name' in err
+          ? String((err as { name?: unknown }).name)
+          : '';
+      if (errName === 'AbortError') return;
+      Alert.alert(c.share, c.shareError);
     }
   };
 
@@ -736,14 +901,21 @@ export default function BibleScreen() {
     setSearchLoading(true);
     setSearchPerformed(true);
     addRecentSearch(q);
-    const hits = await searchBibleOnline(q, currentVersion.id);
-    setSearchHits(hits);
-    setSearchLoading(false);
+    try {
+      const hits = await searchBibleOnline(q, currentVersion.id);
+      setSearchHits(hits);
+    } catch {
+      setSearchHits([]);
+      Alert.alert(c.searchTitle, c.errorNetwork);
+    } finally {
+      setSearchLoading(false);
+    }
   };
 
-  const { fontSize, lineHeightScale, serif, showVerseNumbers, versePerLine } = userState.readerPrefs;
   const computedFontSize = Math.round(scFont(fontSize));
   const computedLineHeight = Math.round(computedFontSize * lineHeightScale);
+  const chapterBigNumSize = scFont(40);
+  const chapterBigNumLineHeight = Math.round(chapterBigNumSize * 1.18);
   const fontFamily = serif ? (Platform.OS === 'ios' ? 'Georgia' : 'serif') : undefined;
   const activeCardTheme = CARD_THEMES.find((ct) => ct.id === cardThemeId) ?? CARD_THEMES[0];
 
@@ -765,7 +937,8 @@ export default function BibleScreen() {
     selectedVersesData.length > 0 &&
     !noteModalOpen &&
     !compareModalOpen &&
-    !cardModalOpen;
+    !cardModalOpen &&
+    !bookInfoOpen;
 
   const screenTree = (
     <SafeAreaView
@@ -878,6 +1051,23 @@ export default function BibleScreen() {
               </ScalePressable>
 
               <ScalePressable
+                onPress={() => setBookInfoOpen(true)}
+                style={[
+                  styles.quickChip,
+                  {
+                    backgroundColor: withAlpha(theme.primary, isDark ? 0.14 : 0.12),
+                    borderWidth: 1,
+                    borderColor: withAlpha(theme.primary, 0.3),
+                  },
+                ]}
+              >
+                <Ionicons name="information-circle-outline" size={13} color={theme.primary} />
+                <Text numberOfLines={1} style={{ color: theme.primary, fontSize: scFont(11), fontWeight: '700' }}>
+                  {c.bookInfo}
+                </Text>
+              </ScalePressable>
+
+              <ScalePressable
                 onPress={() => setFocusMode(true)}
                 style={[styles.quickChip, { backgroundColor: glassControlBg }]}
               >
@@ -896,7 +1086,7 @@ export default function BibleScreen() {
           </GlassCard>
         </View>
       ) : (
-        <View style={styles.focusExitAnchor}>
+        <View style={[styles.focusExitAnchor, { top: insets.top + 8 }]}>
           <ScalePressable
             onPress={() => setFocusMode(false)}
             style={[
@@ -922,7 +1112,7 @@ export default function BibleScreen() {
           styles.readerContent,
           {
             paddingHorizontal: scSpace(18),
-            paddingTop: focusMode ? scSpace(56) : scSpace(16),
+            paddingTop: focusMode ? Math.max(scSpace(56), 52) : scSpace(16),
             paddingBottom: showSelectionBar
               ? bottomClearance + 136
               : bottomClearance + 24,
@@ -948,10 +1138,30 @@ export default function BibleScreen() {
 
         <FadeSlideIn delay={0} distance={6}>
           <View style={styles.chapterHeader}>
-            <Text style={[styles.chapterBookLabel, { color: theme.primary, fontSize: scFont(12) }]}>
-              {currentBookName.toUpperCase()}
-            </Text>
-            <Text style={[styles.chapterBigNum, { color: theme.text, fontSize: scFont(40) }]}>
+            <Pressable
+              onPress={() => setBookInfoOpen(true)}
+              hitSlop={8}
+              style={styles.chapterBookRow}
+            >
+              <Text style={[styles.chapterBookLabel, { color: theme.primary, fontSize: scFont(12) }]}>
+                {currentBookName.toUpperCase()}
+              </Text>
+              <Ionicons
+                name="information-circle-outline"
+                size={14}
+                color={withAlpha(theme.primary, 0.85)}
+              />
+            </Pressable>
+            <Text
+              style={[
+                styles.chapterBigNum,
+                {
+                  color: theme.text,
+                  fontSize: chapterBigNumSize,
+                  lineHeight: chapterBigNumLineHeight,
+                },
+              ]}
+            >
               {chapter}
             </Text>
             <View style={styles.chapterMetaRow}>
@@ -1045,7 +1255,6 @@ export default function BibleScreen() {
                         ? { backgroundColor: isDark ? hlDef.bgDark : hlDef.bgLight }
                         : undefined,
                       (isSelected || isFocused) && {
-                        borderLeftWidth: 3,
                         borderLeftColor: theme.primary,
                         backgroundColor: hlDef
                           ? isDark
@@ -1092,6 +1301,9 @@ export default function BibleScreen() {
               })
             ) : (
               <Text
+                onLayout={(e) => {
+                  paragraphHeightRef.current = e.nativeEvent.layout.height;
+                }}
                 style={{
                   color: theme.text,
                   fontSize: computedFontSize,
@@ -1104,6 +1316,8 @@ export default function BibleScreen() {
                   const hl = userState.highlights[key];
                   const hlDef = hl ? HIGHLIGHT_BY_ID.get(hl.color) : undefined;
                   const isSelected = selectedNums.includes(verse.number);
+                  const isFocused = focusVerse === verse.number;
+                  const isHighlighted = isSelected || isFocused;
                   return (
                     <Text
                       key={key}
@@ -1113,10 +1327,10 @@ export default function BibleScreen() {
                           ? isDark
                             ? hlDef.bgDark
                             : hlDef.bgLight
-                          : isSelected
+                          : isHighlighted
                           ? withAlpha(theme.primary, isDark ? 0.2 : 0.18)
                           : 'transparent',
-                        textDecorationLine: isSelected ? 'underline' : 'none',
+                        textDecorationLine: isHighlighted ? 'underline' : 'none',
                       }}
                     >
                       {showVerseNumbers ? (
@@ -1223,15 +1437,25 @@ export default function BibleScreen() {
             </View>
 
             <View style={styles.colorRow}>
-              {HIGHLIGHT_COLORS.map((col) => (
-                <ScalePressable
-                  key={col.id}
-                  onPress={() => handleApplyHighlight(col.id)}
-                  style={[styles.colorDot, { backgroundColor: col.hex }]}
-                >
-                  <View />
-                </ScalePressable>
-              ))}
+              {HIGHLIGHT_COLORS.map((col) => {
+                const isActive = activeHighlightColor === col.id;
+                return (
+                  <ScalePressable
+                    key={col.id}
+                    onPress={() => handleApplyHighlight(col.id)}
+                    style={[
+                      styles.colorDot,
+                      {
+                        backgroundColor: col.hex,
+                        borderWidth: isActive ? 2 : 0,
+                        borderColor: isActive ? theme.text : 'transparent',
+                      },
+                    ]}
+                  >
+                    {isActive ? <Ionicons name="checkmark" size={14} color="#0F172A" /> : null}
+                  </ScalePressable>
+                );
+              })}
               <ScalePressable
                 onPress={handleClearHighlight}
                 style={[styles.clearColorBtn, { borderColor: glassControlBorder }]}
@@ -1243,20 +1467,24 @@ export default function BibleScreen() {
             <View style={styles.actionRow}>
               <ScalePressable onPress={handleToggleBookmark} style={styles.actionItem}>
                 <Ionicons
-                  name={isPrimaryBookmarked ? 'bookmark' : 'bookmark-outline'}
+                  name={allSelectedBookmarked ? 'bookmark' : 'bookmark-outline'}
                   size={18}
-                  color={isPrimaryBookmarked ? theme.primary : theme.text}
+                  color={allSelectedBookmarked ? theme.primary : theme.text}
                 />
                 <Text style={{ color: theme.textSoft, fontSize: scFont(10.5), fontWeight: '700' }}>
                   {c.bookmark}
                 </Text>
               </ScalePressable>
 
-              <ScalePressable onPress={handleOpenNote} style={styles.actionItem}>
+              <ScalePressable
+                onPress={handleOpenNote}
+                disabled={isMultiSelect}
+                style={[styles.actionItem, isMultiSelect && styles.actionItemDisabled]}
+              >
                 <Ionicons
-                  name={primaryNote ? 'document-text' : 'document-text-outline'}
+                  name={!isMultiSelect && primaryNote ? 'document-text' : 'document-text-outline'}
                   size={18}
-                  color={primaryNote ? theme.secondary : theme.text}
+                  color={!isMultiSelect && primaryNote ? theme.secondary : theme.text}
                 />
                 <Text style={{ color: theme.textSoft, fontSize: scFont(10.5), fontWeight: '700' }}>
                   {c.note}
@@ -1267,7 +1495,8 @@ export default function BibleScreen() {
                 onPress={() => {
                   void handleOpenCompare();
                 }}
-                style={styles.actionItem}
+                disabled={isMultiSelect}
+                style={[styles.actionItem, isMultiSelect && styles.actionItemDisabled]}
               >
                 <Ionicons name="git-compare-outline" size={18} color={theme.text} />
                 <Text style={{ color: theme.textSoft, fontSize: scFont(10.5), fontWeight: '700' }}>
@@ -1599,13 +1828,11 @@ export default function BibleScreen() {
                 contentContainerStyle={{ padding: 16, gap: 10 }}
                 keyboardShouldPersistTaps="handled"
                 ListEmptyComponent={
-                  (searchPerformed ? (
+                  searchPerformed ? (
                     <Text style={{ color: theme.textMuted, textAlign: 'center', marginTop: 28 }}>
                       {c.noResults}
                     </Text>
-                  ) : (
-                    <></>
-                  )) as unknown as React.ReactElement
+                  ) : undefined
                 }
                 renderItem={({ item }) => (
                   <Pressable
@@ -2303,6 +2530,12 @@ export default function BibleScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <BibleBookInfoModal
+        visible={bookInfoOpen}
+        bookId={bookId}
+        onClose={() => setBookInfoOpen(false)}
+      />
     </SafeAreaView>
   );
 
@@ -2380,7 +2613,6 @@ const styles = StyleSheet.create({
   },
   focusExitAnchor: {
     position: 'absolute',
-    top: 48,
     right: 14,
     zIndex: 20,
   },
@@ -2404,8 +2636,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   chapterHeader: { alignItems: 'center', gap: 2, paddingVertical: 6 },
+  chapterBookRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
   chapterBookLabel: { fontWeight: '800', letterSpacing: 2.2 },
-  chapterBigNum: { fontWeight: '800', lineHeight: 46 },
+  chapterBigNum: { fontWeight: '800' },
   chapterMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2445,6 +2682,8 @@ const styles = StyleSheet.create({
   verseList: { gap: 4 },
   verseRow: {
     borderRadius: 10,
+    borderLeftWidth: 3,
+    borderLeftColor: 'transparent',
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
@@ -2486,6 +2725,8 @@ const styles = StyleSheet.create({
     width: 26,
     height: 26,
     borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   clearColorBtn: {
     width: 28,
@@ -2502,6 +2743,7 @@ const styles = StyleSheet.create({
     paddingTop: 2,
   },
   actionItem: { alignItems: 'center', gap: 3, paddingHorizontal: 4 },
+  actionItemDisabled: { opacity: 0.4 },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.52)',

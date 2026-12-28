@@ -1,10 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
+import { syncBroadcastPushToken } from "../services/pushTokenService";
 import * as ImagePicker from 'expo-image-picker';
 import { LinearGradient } from 'expo-linear-gradient';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  PanResponder,
+  Animated,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -273,6 +276,186 @@ function extractYouTubeId(url?: string, fallbackId?: string): string {
   return '';
 }
 
+const SCALE_STEPS = [
+  { label: 'Normal', value: 1 },
+  { label: 'Grande', value: 1.15 },
+  { label: 'Muy grande', value: 1.32 },
+  { label: 'Hipergrande', value: 1.52 },
+] as const;
+
+function FontSizeSlider({
+  value,
+  onChange,
+  gold,
+  goldSoft,
+  trackBg,
+  textColor,
+  mutedColor,
+}: {
+  value: number;
+  onChange: (next: number) => void;
+  gold: string;
+  goldSoft: string;
+  trackBg: string;
+  textColor: string;
+  mutedColor: string;
+}) {
+  const [width, setWidth] = useState(0);
+  const widthRef = useRef(0);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const activeIdx = useMemo(() => {
+    let best = 0;
+    let minDiff = Math.abs(SCALE_STEPS[0].value - value);
+    for (let i = 1; i < SCALE_STEPS.length; i++) {
+      const diff = Math.abs(SCALE_STEPS[i].value - value);
+      if (diff < minDiff) {
+        minDiff = diff;
+        best = i;
+      }
+    }
+    return best;
+  }, [value]);
+
+  const progress = useRef(
+    new Animated.Value(activeIdx / (SCALE_STEPS.length - 1))
+  ).current;
+
+  useEffect(() => {
+    Animated.spring(progress, {
+      toValue: activeIdx / (SCALE_STEPS.length - 1),
+      damping: 18,
+      stiffness: 220,
+      useNativeDriver: false,
+    }).start();
+  }, [activeIdx, progress]);
+
+  const updateFromX = useCallback(
+    (locationX: number) => {
+      const w = widthRef.current;
+      if (w <= 0) return;
+      const clamped = Math.max(0, Math.min(1, (locationX - 11) / Math.max(1, w - 22)));
+      const stepIdx = Math.round(clamped * (SCALE_STEPS.length - 1));
+      progress.setValue(clamped);
+      onChangeRef.current(SCALE_STEPS[stepIdx].value);
+    },
+    [progress]
+  );
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (e) => updateFromX(e.nativeEvent.locationX),
+      onPanResponderMove: (e) => updateFromX(e.nativeEvent.locationX),
+      onPanResponderRelease: (e) => {
+        const w = widthRef.current;
+        if (w <= 0) return;
+        const clamped = Math.max(0, Math.min(1, (e.nativeEvent.locationX - 11) / Math.max(1, w - 22)));
+        const stepIdx = Math.round(clamped * (SCALE_STEPS.length - 1));
+        onChangeRef.current(SCALE_STEPS[stepIdx].value);
+        Animated.spring(progress, {
+          toValue: stepIdx / (SCALE_STEPS.length - 1),
+          damping: 18,
+          stiffness: 220,
+          useNativeDriver: false,
+        }).start();
+      },
+    })
+  ).current;
+
+  const fillWidth = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, Math.max(0, width - 22)],
+  });
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View
+        onLayout={(e) => {
+          const w = e.nativeEvent.layout.width;
+          widthRef.current = w;
+          setWidth(w);
+        }}
+        {...panResponder.panHandlers}
+        style={{
+          height: 40,
+          justifyContent: 'center',
+          borderRadius: 20,
+          backgroundColor: trackBg,
+          paddingHorizontal: 11,
+        }}
+      >
+        <View
+          pointerEvents="none"
+          style={{
+            height: 6,
+            borderRadius: 3,
+            backgroundColor: 'rgba(255,255,255,0.16)',
+            overflow: 'hidden',
+          }}
+        >
+          <Animated.View
+            style={{
+              height: 6,
+              borderRadius: 3,
+              backgroundColor: gold,
+              width: fillWidth,
+            }}
+          />
+        </View>
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: 0,
+            transform: [{ translateX: fillWidth }],
+            width: 22,
+            height: 22,
+            borderRadius: 11,
+            backgroundColor: gold,
+            borderWidth: 2,
+            borderColor: '#FFFFFF',
+          }}
+        />
+      </View>
+
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        {SCALE_STEPS.map((step, i) => {
+          const active = i === activeIdx;
+          return (
+            <Pressable
+              key={step.label}
+              onPress={() => onChange(step.value)}
+              style={{
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 999,
+                backgroundColor: active ? goldSoft : 'transparent',
+              }}
+            >
+              <Text
+                style={{
+                  color: active ? gold : mutedColor,
+                  fontSize: active ? 12 : 11,
+                  fontWeight: active ? '800' : '600',
+                }}
+              >
+                {step.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      <Text style={{ color: textColor, fontSize: 13 * value, fontWeight: '600' }}>
+        Vista previa: {SCALE_STEPS[activeIdx].label}
+      </Text>
+    </View>
+  );
+}
+
 export default function PerfilScreen() {
   const {
     theme,
@@ -314,6 +497,14 @@ export default function PerfilScreen() {
     dismissPostReports,
     savePastorMeta,
   } = useMers();
+
+  useEffect(() => {
+    void syncBroadcastPushToken({
+      userId: currentAccount?.id ?? null,
+      role: currentAccount?.role ?? "user",
+      difusionEnabled: true,
+    });
+  }, [currentAccount?.id, currentAccount?.role]);
 
   const insets = useSafeAreaInsets();
   const isDark = isDarkColor(theme.bg);
@@ -622,35 +813,15 @@ export default function PerfilScreen() {
       <Text style={[styles.meta, { color: theme.textMuted, marginTop: 4, fontSize: scFont(12) }]}>
         {sCopy.title}
       </Text>
-      <View style={styles.wrapRow}>
-        {UI_SCALE_OPTIONS.map((opt) => {
-          const active = uiScale === opt.value;
-          return (
-            <ScalePressable
-              key={String(opt.value)}
-              onPress={() => setUiScale(opt.value)}
-              style={[
-                styles.langChip,
-                {
-                  backgroundColor: active ? theme.primary : glassControlBg,
-                  borderColor: active ? theme.primary : glassControlBorder,
-                  paddingHorizontal: scSpace(13),
-                  paddingVertical: scSpace(7),
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.langChipText,
-                  { color: active ? theme.primaryText : theme.textSoft, fontSize: scFont(12.5) },
-                ]}
-              >
-                {sCopy[opt.labelKey]}
-              </Text>
-            </ScalePressable>
-          );
-        })}
-      </View>
+      <FontSizeSlider
+        value={uiScale}
+        onChange={setUiScale}
+        gold={theme.gold}
+        goldSoft={theme.goldSoft}
+        trackBg={glassControlBg}
+        textColor={theme.text}
+        mutedColor={theme.textMuted}
+      />
 
       <Text style={[styles.meta, { color: theme.textMuted, marginTop: 4, fontSize: scFont(12) }]}>
         {t.common.palette}

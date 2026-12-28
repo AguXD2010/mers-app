@@ -32,6 +32,7 @@ import {
   getVerseOfTheDayLocal,
 } from '../data/mersData';
 import {
+  FontSizeLabelKey,
   LanguageCode,
   TRANSLATIONS,
   TranslationPack,
@@ -55,9 +56,10 @@ const STORAGE_KEY = '@mers_app_state_v1';
 const SESSION_STORE_KEY = 'mers_session_account_v1';
 const CREDS_STORE_KEY = 'mers_saved_credentials_v1';
 const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
+const FOREGROUND_SYNC_THROTTLE_MS = 60 * 1000;
 
 export const MERS_STAFF_CONFIG = {
-  adminIdentifiers: ['admin', 'admin_mers'] as string[],
+  adminIdentifiers: ['admin'] as string[],
   pastorIdentifiers: ['pastor_1'] as string[],
   moderatorIdentifiers: ['moderador_1'] as string[],
   moderatorCode: 'Mod_MERS_1',
@@ -66,7 +68,27 @@ export const MERS_STAFF_CONFIG = {
 };
 
 export type UserRole = 'user' | 'moderator' | 'pastor' | 'admin';
-export type UiScaleOption = 1 | 1.12 | 1.22;
+export type UiScaleOption = number;
+
+export const UI_SCALE_MIN = 0.9;
+export const UI_SCALE_MAX = 1.75;
+
+export function clampUiScale(value: number): number {
+  if (!Number.isFinite(value)) return 1;
+  return Math.round(Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, value)) * 100) / 100;
+}
+
+export const UI_SCALE_STEPS: {
+  value: number;
+  labelKey: FontSizeLabelKey;
+}[] = [
+  { value: 0.9, labelKey: 'small' },
+  { value: 1, labelKey: 'normal' },
+  { value: 1.15, labelKey: 'large' },
+  { value: 1.32, labelKey: 'xlarge' },
+  { value: 1.52, labelKey: 'xxlarge' },
+  { value: 1.75, labelKey: 'hyper' },
+];
 
 export const UI_SCALE_OPTIONS: {
   value: UiScaleOption;
@@ -117,6 +139,14 @@ const STAFF_SEED_ACCOUNTS: StaffSeedAccount[] = [
   },
 ];
 
+const SEED_ROLE_BY_ID = new Map(
+  STAFF_SEED_ACCOUNTS.map((s) => [s.id, { username: s.username, role: s.role }])
+);
+
+const RESERVED_STAFF_USERNAMES = new Set(
+  STAFF_SEED_ACCOUNTS.map((s) => s.username.toLowerCase())
+);
+
 export interface SavedCredentials {
   username: string;
   password: string;
@@ -161,9 +191,10 @@ export interface UserAccount {
 
 interface PersistedState {
   accounts: UserAccount[];
-  currentAccountId: string | null;
+  currentAccountId?: string | null;
   communityPosts: CommunityPost[];
   customBroadcasts?: BroadcastPost[];
+  hiddenBroadcastIds?: string[];
   pastorMeta: Record<string, PastorPostMeta>;
   broadcastLikesDelta: Record<string, number>;
   language?: LanguageCode;
@@ -186,6 +217,9 @@ interface MersContextValue {
   themeId: ThemeId;
   setThemeId: (id: ThemeId) => void;
   theme: MersTheme;
+  isDark: boolean;
+  gold: string;
+  goldAccent: string;
   uiScale: UiScaleOption;
   setUiScale: (scale: UiScaleOption) => void;
   scFont: (size: number) => number;
@@ -293,9 +327,17 @@ function sanitizeUsername(raw: string): string {
     .replace(/[^a-z0-9._]/g, '');
 }
 
+function buildNotifSyncKey(prefs: NotificationPrefs, lang: LanguageCode): string {
+  const serialized = Object.keys(prefs)
+    .sort()
+    .map((k) => `${k}:${String(prefs[k as keyof NotificationPrefs])}`)
+    .join(',');
+  return `${lang}|${serialized}`;
+}
+
 async function generateSalt(): Promise<string> {
   try {
-    const bytes = await Crypto.getRandomBytesAsync(12);
+    const bytes = await Crypto.getRandomBytesAsync(16);
     return Array.from(bytes)
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
@@ -311,6 +353,22 @@ async function hashPassword(password: string, salt: string): Promise<string> {
   );
 }
 
+function resolveHydratedRole(acc: UserAccount): UserRole {
+  const seed = SEED_ROLE_BY_ID.get(acc.id);
+  if (seed && seed.username === acc.username.trim().toLowerCase()) {
+    return seed.role;
+  }
+  if (
+    acc.role === 'admin' ||
+    acc.role === 'pastor' ||
+    acc.role === 'moderator' ||
+    acc.role === 'user'
+  ) {
+    return acc.role;
+  }
+  return 'user';
+}
+
 async function ensureStaffAccounts(baseAccounts: UserAccount[]): Promise<UserAccount[]> {
   const result = [...baseAccounts];
 
@@ -318,14 +376,13 @@ async function ensureStaffAccounts(baseAccounts: UserAccount[]): Promise<UserAcc
     const salt = `mers-seed-${seed.id}-v1`;
     const passwordHash = await hashPassword(seed.password, salt);
 
-    const existingIdx = result.findIndex(
-      (a) => a.id === seed.id || a.username === seed.username
-    );
+    const existingIdx = result.findIndex((a) => a.id === seed.id);
 
     if (existingIdx >= 0) {
       const existing = result[existingIdx];
       result[existingIdx] = {
         ...existing,
+        username: seed.username,
         role: seed.role,
         passwordSalt: salt,
         passwordHash,
@@ -392,21 +449,6 @@ async function secureDelete(key: string): Promise<void> {
   }
 }
 
-function inferRole(username: string, email: string, existing?: UserRole): UserRole {
-  const u = username.trim().toLowerCase();
-  const e = email.trim().toLowerCase();
-  const match = (list: string[]) =>
-    list.some((x) => {
-      const k = x.trim().toLowerCase();
-      return Boolean(k) && (k === u || k === e);
-    });
-
-  if (existing === 'admin' || match(MERS_STAFF_CONFIG.adminIdentifiers)) return 'admin';
-  if (existing === 'pastor' || match(MERS_STAFF_CONFIG.pastorIdentifiers)) return 'pastor';
-  if (existing === 'moderator' || match(MERS_STAFF_CONFIG.moderatorIdentifiers)) return 'moderator';
-  return 'user';
-}
-
 const SEED_COMMUNITY_POSTS: CommunityPost[] = [
   {
     id: 'msg-seed-1',
@@ -429,7 +471,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   const [isHydrated, setIsHydrated] = useState(false);
   const [language, setLanguage] = useState<LanguageCode>('es');
   const [themeId, setThemeId] = useState<ThemeId>(DEFAULT_THEME_ID);
-  const [uiScale, setUiScale] = useState<UiScaleOption>(1);
+  const [uiScale, setUiScaleState] = useState<UiScaleOption>(1);
   const [notificationPrefs, setNotificationPrefsState] = useState<NotificationPrefs>(
     DEFAULT_NOTIFICATION_PREFS
   );
@@ -438,6 +480,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   const [savedCredentials, setSavedCredentials] = useState<SavedCredentials | null>(null);
   const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>(SEED_COMMUNITY_POSTS);
   const [customBroadcasts, setCustomBroadcasts] = useState<BroadcastPost[]>([]);
+  const [hiddenBroadcastIds, setHiddenBroadcastIds] = useState<string[]>([]);
   const [pastorMeta, setPastorMeta] = useState<Record<string, PastorPostMeta>>({});
   const [broadcastLikesDelta, setBroadcastLikesDelta] = useState<Record<string, number>>({});
 
@@ -455,10 +498,19 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
 
   const [dailyVerse, setDailyVerse] = useState<DailyVerseItem>(() => getVerseOfTheDayLocal());
 
+  const accountsRef = useRef<UserAccount[]>([]);
   const notifPrefsRef = useRef<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
+  const lastSyncedNotifKeyRef = useRef<string>('');
   const languageRef = useRef<LanguageCode>('es');
   const isHydratedRef = useRef(false);
   const lastNotifiedLiveRef = useRef<string | null>(null);
+  const isRefreshingRef = useRef(false);
+  const lastRefreshAtRef = useRef(0);
+
+  const commitAccounts = useCallback((next: UserAccount[]) => {
+    accountsRef.current = next;
+    setAccounts(next);
+  }, []);
 
   useEffect(() => {
     notifPrefsRef.current = notificationPrefs;
@@ -474,6 +526,13 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
 
   const t = useMemo(() => TRANSLATIONS[language], [language]);
   const theme = useMemo(() => MERS_THEMES[themeId], [themeId]);
+  const isDark = themeId === 'oscuro';
+  const gold = isDark ? '#D4BC88' : '#8B6C2E';
+  const goldAccent = '#C4AA72';
+
+  const setUiScale = useCallback((scale: UiScaleOption) => {
+    setUiScaleState(clampUiScale(scale));
+  }, []);
 
   const scFont = useCallback(
     (size: number) => Math.round(size * uiScale * 10) / 10,
@@ -481,7 +540,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   );
 
   const scSpace = useCallback(
-    (size: number) => Math.round(size * (1 + (uiScale - 1) * 0.42)),
+    (size: number) => Math.round(size * (1 + (uiScale - 1) * 0.28)),
     [uiScale]
   );
 
@@ -492,10 +551,13 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         const [raw, secSession, secCreds] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEY),
           secureGet(SESSION_STORE_KEY),
-          secureGet(CREDS_STORE_KEY),
+          Platform.OS === 'web' ? Promise.resolve(null) : secureGet(CREDS_STORE_KEY),
         ]);
 
-        if (secCreds && active) {
+        // Limpia credenciales en texto plano que hayan quedado en web en versiones previas
+        if (Platform.OS === 'web') {
+          secureDelete(CREDS_STORE_KEY).catch(() => undefined);
+        } else if (secCreds && active) {
           try {
             const parsedCreds = JSON.parse(secCreds) as SavedCredentials;
             if (parsedCreds.username && parsedCreds.password) {
@@ -507,7 +569,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         }
 
         let loadedAccounts: UserAccount[] = [];
-        let pendingAccountId: string | null = null;
+        let legacyAccountId: string | null = null;
 
         if (raw && active) {
           try {
@@ -517,14 +579,14 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
                   ...acc,
                   email: acc.email ?? '',
                   provider: acc.provider ?? 'local',
-                  role: inferRole(acc.username, acc.email ?? '', acc.role),
+                  role: resolveHydratedRole(acc),
                   avatarUri: acc.avatarUri ?? null,
                   savedVideoIds: Array.isArray(acc.savedVideoIds) ? acc.savedVideoIds : [],
                 }))
               : [];
 
-            if (typeof parsed.currentAccountId === 'string') {
-              pendingAccountId = parsed.currentAccountId;
+            if (typeof parsed.currentAccountId === 'string' && parsed.currentAccountId) {
+              legacyAccountId = parsed.currentAccountId;
             }
 
             if (Array.isArray(parsed.communityPosts) && parsed.communityPosts.length > 0) {
@@ -532,6 +594,11 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
             }
             if (Array.isArray(parsed.customBroadcasts) && parsed.customBroadcasts.length > 0) {
               setCustomBroadcasts(parsed.customBroadcasts);
+            }
+            if (Array.isArray(parsed.hiddenBroadcastIds)) {
+              setHiddenBroadcastIds(
+                parsed.hiddenBroadcastIds.filter((id): id is string => typeof id === 'string')
+              );
             }
             if (parsed.pastorMeta && typeof parsed.pastorMeta === 'object') {
               setPastorMeta(parsed.pastorMeta);
@@ -546,8 +613,8 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
             if (parsed.themeId && parsed.themeId in MERS_THEMES) {
               setThemeId(parsed.themeId);
             }
-            if (parsed.uiScale === 1 || parsed.uiScale === 1.12 || parsed.uiScale === 1.22) {
-              setUiScale(parsed.uiScale);
+            if (typeof parsed.uiScale === 'number' && Number.isFinite(parsed.uiScale)) {
+              setUiScaleState(clampUiScale(parsed.uiScale));
             }
             if (parsed.notificationPrefs && typeof parsed.notificationPrefs === 'object') {
               const merged = { ...DEFAULT_NOTIFICATION_PREFS, ...parsed.notificationPrefs };
@@ -561,15 +628,18 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
 
         const ensuredAccounts = await ensureStaffAccounts(loadedAccounts);
         if (active) {
-          setAccounts(ensuredAccounts);
+          commitAccounts(ensuredAccounts);
 
           if (secSession && ensuredAccounts.some((a) => a.id === secSession)) {
             setCurrentAccountId(secSession);
           } else if (
-            pendingAccountId &&
-            ensuredAccounts.some((a) => a.id === pendingAccountId)
+            !secSession &&
+            legacyAccountId &&
+            ensuredAccounts.some((a) => a.id === legacyAccountId)
           ) {
-            setCurrentAccountId(pendingAccountId);
+            // Migración única desde almacenamiento legacy hacia SESSION_STORE_KEY
+            setCurrentAccountId(legacyAccountId);
+            secureSet(SESSION_STORE_KEY, legacyAccountId).catch(() => undefined);
           }
         }
       } catch {
@@ -582,15 +652,17 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [commitAccounts]);
 
   useEffect(() => {
     if (!isHydrated) return;
+    // currentAccountId se persiste únicamente en SESSION_STORE_KEY para evitar resurrección tras signOut
     const payload: PersistedState = {
       accounts,
-      currentAccountId,
+      currentAccountId: null,
       communityPosts,
       customBroadcasts,
+      hiddenBroadcastIds,
       pastorMeta,
       broadcastLikesDelta,
       language,
@@ -601,9 +673,9 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(payload)).catch(() => undefined);
   }, [
     accounts,
-    currentAccountId,
     communityPosts,
     customBroadcasts,
+    hiddenBroadcastIds,
     pastorMeta,
     broadcastLikesDelta,
     language,
@@ -614,8 +686,19 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   ]);
 
   useEffect(() => {
-    if (!isHydrated || !notificationPrefs.enabled) return;
-    syncMersReminders(notificationPrefs, language).catch(() => undefined);
+    if (!isHydrated) return;
+    const key = buildNotifSyncKey(notificationPrefs, language);
+    if (key === lastSyncedNotifKeyRef.current) return;
+
+    if (!notificationPrefs.enabled) {
+      lastSyncedNotifKeyRef.current = key;
+      return;
+    }
+
+    lastSyncedNotifKeyRef.current = key;
+    syncMersReminders(notificationPrefs, language).catch(() => {
+      lastSyncedNotifKeyRef.current = '';
+    });
   }, [isHydrated, language, notificationPrefs]);
 
   const setNotificationPrefs = useCallback(
@@ -635,9 +718,18 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const key = buildNotifSyncKey(candidate, languageRef.current);
+      lastSyncedNotifKeyRef.current = key;
       setNotificationPrefsState(candidate);
       notifPrefsRef.current = candidate;
-      await syncMersReminders(candidate, languageRef.current);
+
+      try {
+        await syncMersReminders(candidate, languageRef.current);
+      } catch {
+        lastSyncedNotifKeyRef.current = '';
+        return { ok: false, error: 'No se pudieron actualizar los recordatorios.' };
+      }
+
       return { ok: true };
     },
     []
@@ -682,42 +774,56 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
     }
   }, [maybeNotifyLive]);
 
-  const refreshAll = useCallback(async () => {
-    setIsSyncingVideos(true);
-    setIsCheckingLive(true);
-    try {
-      const [ytResult, verse, live, remoteBroadcasts] = await Promise.all([
-        fetchLatestYouTubeVideos(MAX_RECENT_VIDEOS),
-        fetchDailyVerse(),
-        checkYouTubeLiveStatus(),
-        fetchRemoteBroadcasts(30),
-      ]);
-      setVideos(ytResult.videos);
-      setVideosFromLiveFeed(ytResult.fromLiveFeed);
-      setDailyVerse(verse);
-      setIsLive(live.isLive);
-      setLiveVideoId(live.liveVideoId);
-      setLiveTitle(live.liveTitle);
-      if (remoteBroadcasts !== null) {
-        setCustomBroadcasts(remoteBroadcasts);
+  const runRefresh = useCallback(
+    async (force: boolean) => {
+      if (isRefreshingRef.current) return;
+      if (!force && Date.now() - lastRefreshAtRef.current < FOREGROUND_SYNC_THROTTLE_MS) {
+        return;
       }
-      setLastVideosSync(new Date().toISOString());
-      maybeNotifyLive(live);
-    } finally {
-      setIsSyncingVideos(false);
-      setIsCheckingLive(false);
-    }
-  }, [maybeNotifyLive]);
+
+      isRefreshingRef.current = true;
+      lastRefreshAtRef.current = Date.now();
+      setIsSyncingVideos(true);
+      setIsCheckingLive(true);
+      try {
+        const [ytResult, verse, live, remoteBroadcasts] = await Promise.all([
+          fetchLatestYouTubeVideos(MAX_RECENT_VIDEOS),
+          fetchDailyVerse(),
+          checkYouTubeLiveStatus(),
+          fetchRemoteBroadcasts(30),
+        ]);
+        setVideos(ytResult.videos);
+        setVideosFromLiveFeed(ytResult.fromLiveFeed);
+        setDailyVerse(verse);
+        setIsLive(live.isLive);
+        setLiveVideoId(live.liveVideoId);
+        setLiveTitle(live.liveTitle);
+        if (remoteBroadcasts !== null) {
+          setCustomBroadcasts(remoteBroadcasts);
+        }
+        setLastVideosSync(new Date().toISOString());
+        maybeNotifyLive(live);
+      } finally {
+        isRefreshingRef.current = false;
+        setIsSyncingVideos(false);
+        setIsCheckingLive(false);
+      }
+    },
+    [maybeNotifyLive]
+  );
+
+  const refreshAll = useCallback(() => runRefresh(true), [runRefresh]);
 
   useEffect(() => {
-    refreshAll();
+    if (!isHydrated) return;
+    runRefresh(true);
     const timer = setInterval(() => {
-      refreshAll();
+      runRefresh(false);
     }, AUTO_SYNC_INTERVAL_MS);
 
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        refreshAll();
+        runRefresh(false);
       }
     });
 
@@ -725,7 +831,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       clearInterval(timer);
       sub.remove();
     };
-  }, [refreshAll]);
+  }, [isHydrated, runRefresh]);
 
   const currentAccount = useMemo(
     () => accounts.find((acc) => acc.id === currentAccountId) ?? null,
@@ -767,29 +873,31 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   );
 
   const broadcasts = useMemo(() => {
+    const hiddenSet = new Set(hiddenBroadcastIds);
     const remoteIds = new Set(customBroadcasts.map((p) => p.id));
     return [
       ...customBroadcasts,
       ...INITIAL_BROADCASTS.filter((p) => !remoteIds.has(p.id)),
     ]
-      .filter((post) => !post.isPastorsOnly || isPastor)
+      .filter((post) => !hiddenSet.has(post.id) && (!post.isPastorsOnly || isPastor))
       .map((post) => ({
         ...post,
-        likes: post.likes + (broadcastLikesDelta[post.id] ?? 0),
+        likes: Math.max(0, post.likes + (broadcastLikesDelta[post.id] ?? 0)),
       }));
-  }, [broadcastLikesDelta, customBroadcasts, isPastor]);
+  }, [broadcastLikesDelta, customBroadcasts, hiddenBroadcastIds, isPastor]);
 
   const mutateCurrentAccount = useCallback(
     (updater: (acc: UserAccount) => UserAccount): ActionResult => {
       if (!currentAccountId) {
         return { ok: false, requiresAuth: true, error: t.errors.signInToSave };
       }
-      setAccounts((prev) =>
-        prev.map((acc) => (acc.id === currentAccountId ? updater(acc) : acc))
+      const next = accountsRef.current.map((acc) =>
+        acc.id === currentAccountId ? updater(acc) : acc
       );
+      commitAccounts(next);
       return { ok: true };
     },
-    [currentAccountId, t.errors.signInToSave]
+    [commitAccounts, currentAccountId, t.errors.signInToSave]
   );
 
   const registerAccount = useCallback(
@@ -812,24 +920,36 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       if (username.length < 3) {
         return { ok: false, error: 'El usuario debe tener al menos 3 caracteres.' };
       }
+      if (RESERVED_STAFF_USERNAMES.has(username)) {
+        return { ok: false, error: 'Ese nombre de usuario está reservado.' };
+      }
       if (password.length < 6) {
         return { ok: false, error: 'La contraseña debe tener al menos 6 caracteres.' };
       }
-      if (accounts.some((a) => a.username === username)) {
+      if (accountsRef.current.some((a) => a.username === username)) {
         return { ok: false, error: `El usuario @${username} ya existe.` };
       }
-      if (email && accounts.some((a) => a.email && a.email === email)) {
+      if (email && accountsRef.current.some((a) => a.email && a.email === email)) {
         return { ok: false, error: 'Ese correo ya está registrado.' };
       }
 
       const salt = await generateSalt();
       const passwordHash = await hashPassword(password, salt);
 
+      // Volver a comprobar con la referencia actual tras el await
+      const latestAccounts = accountsRef.current;
+      if (latestAccounts.some((a) => a.username === username)) {
+        return { ok: false, error: `El usuario @${username} ya existe.` };
+      }
+      if (email && latestAccounts.some((a) => a.email && a.email === email)) {
+        return { ok: false, error: 'Ese correo ya está registrado.' };
+      }
+
       const newAcc: UserAccount = {
         id: makeId('usr'),
         email,
         provider: 'local',
-        role: inferRole(username, email),
+        role: 'user',
         passwordSalt: salt,
         passwordHash,
         displayName,
@@ -846,11 +966,11 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString(),
       };
 
-      setAccounts((prev) => [newAcc, ...prev]);
+      commitAccounts([newAcc, ...latestAccounts]);
       setCurrentAccountId(newAcc.id);
       await secureSet(SESSION_STORE_KEY, newAcc.id);
 
-      if (input.rememberCredentials !== false) {
+      if (Platform.OS !== 'web' && input.rememberCredentials !== false) {
         const creds = { username, password };
         setSavedCredentials(creds);
         await secureSet(CREDS_STORE_KEY, JSON.stringify(creds));
@@ -861,7 +981,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true };
     },
-    [accounts, theme.primary]
+    [commitAccounts, theme.primary]
   );
 
   const loginWithCredentials = useCallback(
@@ -877,7 +997,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Ingresa tu usuario y contraseña.' };
       }
 
-      const account = accounts.find(
+      const account = accountsRef.current.find(
         (a) => a.username === normalizedUser || (a.email && a.email === raw)
       );
 
@@ -896,7 +1016,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       setCurrentAccountId(account.id);
       await secureSet(SESSION_STORE_KEY, account.id);
 
-      if (input.rememberCredentials) {
+      if (Platform.OS !== 'web' && input.rememberCredentials) {
         const creds = { username: account.username, password: input.password };
         setSavedCredentials(creds);
         await secureSet(CREDS_STORE_KEY, JSON.stringify(creds));
@@ -907,7 +1027,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
 
       return { ok: true };
     },
-    [accounts]
+    []
   );
 
   const linkGoogleAccount = useCallback(
@@ -931,14 +1051,25 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: t.errors.shortUsername };
       }
 
-      const existingByEmail = accounts.find((a) => a.email === email);
+      const latestAccounts = accountsRef.current;
+      const existingByEmail = latestAccounts.find((a) => a.email === email);
       if (existingByEmail) {
+        if (existingByEmail.provider !== 'google') {
+          return {
+            ok: false,
+            error: 'Ese correo ya está registrado con contraseña. Inicia sesión normalmente.',
+          };
+        }
         setCurrentAccountId(existingByEmail.id);
         secureSet(SESSION_STORE_KEY, existingByEmail.id).catch(() => undefined);
         return { ok: true };
       }
 
-      if (accounts.some((a) => a.username === username)) {
+      if (RESERVED_STAFF_USERNAMES.has(username)) {
+        return { ok: false, error: 'Ese nombre de usuario está reservado.' };
+      }
+
+      if (latestAccounts.some((a) => a.username === username)) {
         return { ok: false, error: t.errors.usernameTakenLocal(username) };
       }
 
@@ -946,7 +1077,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         id: makeId('usr'),
         email,
         provider: 'google',
-        role: inferRole(username, email),
+        role: 'user',
         displayName,
         username,
         bio: 'MERS · Un lugar de refugio',
@@ -961,12 +1092,12 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString(),
       };
 
-      setAccounts((prev) => [newAcc, ...prev]);
+      commitAccounts([newAcc, ...latestAccounts]);
       setCurrentAccountId(newAcc.id);
       secureSet(SESSION_STORE_KEY, newAcc.id).catch(() => undefined);
       return { ok: true };
     },
-    [accounts, t.errors, theme.primary]
+    [commitAccounts, t.errors, theme.primary]
   );
 
   const activateStaffMode = useCallback(
@@ -980,22 +1111,19 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (clean === MERS_STAFF_CONFIG.adminCode) {
-        mutateCurrentAccount((acc) => ({ ...acc, role: 'admin' }));
-        return { ok: true };
+        return mutateCurrentAccount((acc) => ({ ...acc, role: 'admin' }));
       }
       if (target === 'moderator' && clean === MERS_STAFF_CONFIG.moderatorCode) {
-        mutateCurrentAccount((acc) => ({
+        return mutateCurrentAccount((acc) => ({
           ...acc,
-          role: acc.role === 'admin' || acc.role === 'pastor' ? 'admin' : 'moderator',
+          role: acc.role === 'admin' || acc.role === 'pastor' ? acc.role : 'moderator',
         }));
-        return { ok: true };
       }
       if (target === 'pastor' && clean === MERS_STAFF_CONFIG.pastorCode) {
-        mutateCurrentAccount((acc) => ({
+        return mutateCurrentAccount((acc) => ({
           ...acc,
-          role: acc.role === 'admin' || acc.role === 'moderator' ? 'admin' : 'pastor',
+          role: acc.role === 'admin' ? 'admin' : 'pastor',
         }));
-        return { ok: true };
       }
 
       return { ok: false, error: 'Código incorrecto.' };
@@ -1009,6 +1137,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
   );
 
   const switchAccount = useCallback((accountId: string) => {
+    if (!accountsRef.current.some((a) => a.id === accountId)) return;
     setCurrentAccountId(accountId);
     secureSet(SESSION_STORE_KEY, accountId).catch(() => undefined);
   }, []);
@@ -1041,7 +1170,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       if (!displayName) return { ok: false, error: t.errors.emptyName };
       if (username.length < 3) return { ok: false, error: t.errors.shortUsername };
 
-      const taken = accounts.some(
+      const taken = accountsRef.current.some(
         (a) => a.id !== currentAccountId && a.username === username
       );
       if (taken) return { ok: false, error: t.errors.usernameTaken(username) };
@@ -1055,7 +1184,7 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         avatarUri: updates.avatarUri !== undefined ? updates.avatarUri : acc.avatarUri,
       }));
     },
-    [accounts, currentAccountId, mutateCurrentAccount, t.errors]
+    [currentAccountId, mutateCurrentAccount, t.errors]
   );
 
   const updateAvatar = useCallback(
@@ -1129,26 +1258,30 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       if (!currentAccountId) {
         return { ok: false, requiresAuth: true, error: t.errors.signInToReact };
       }
-      const alreadyLiked = currentAccount?.likedBroadcastIds.includes(broadcastId) ?? false;
-      setAccounts((prev) =>
-        prev.map((acc) =>
-          acc.id === currentAccountId
-            ? {
-                ...acc,
-                likedBroadcastIds: alreadyLiked
-                  ? acc.likedBroadcastIds.filter((id) => id !== broadcastId)
-                  : [...acc.likedBroadcastIds, broadcastId],
-              }
-            : acc
-        )
+      const latestAccounts = accountsRef.current;
+      const target = latestAccounts.find((a) => a.id === currentAccountId);
+      if (!target) {
+        return { ok: false, requiresAuth: true, error: t.errors.signInToReact };
+      }
+      const alreadyLiked = target.likedBroadcastIds.includes(broadcastId);
+      const nextAccounts = latestAccounts.map((acc) =>
+        acc.id === currentAccountId
+          ? {
+              ...acc,
+              likedBroadcastIds: alreadyLiked
+                ? acc.likedBroadcastIds.filter((id) => id !== broadcastId)
+                : [...acc.likedBroadcastIds, broadcastId],
+            }
+          : acc
       );
+      commitAccounts(nextAccounts);
       setBroadcastLikesDelta((prev) => ({
         ...prev,
         [broadcastId]: (prev[broadcastId] ?? 0) + (alreadyLiked ? -1 : 1),
       }));
       return { ok: true };
     },
-    [currentAccount?.likedBroadcastIds, currentAccountId, t.errors.signInToReact]
+    [commitAccounts, currentAccountId, t.errors.signInToReact]
   );
 
   const publishBroadcast = useCallback(
@@ -1168,9 +1301,16 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const isPastorsOnly = Boolean(input.isPastorsOnly);
+      if (isPastorsOnly && !isPastor) {
+        return {
+          ok: false,
+          error: 'Solo pastores y administradores pueden publicar avisos exclusivos para pastores.',
+        };
+      }
+
       const title = input.title.trim().slice(0, 120);
       const body = input.body.trim().slice(0, 800);
-      const isPastorsOnly = Boolean(input.isPastorsOnly);
 
       if (title.length < 3) {
         return { ok: false, error: 'Escribe un título breve para el aviso.' };
@@ -1234,9 +1374,13 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      if (isSupabaseConfigured) {
+      const isInitialBroadcast = INITIAL_BROADCASTS.some((p) => p.id === broadcastId);
+      const isLocalDraft = broadcastId.startsWith('brd-');
+      const existsInCustom = customBroadcasts.some((p) => p.id === broadcastId);
+
+      if (isSupabaseConfigured && !isLocalDraft && (!isInitialBroadcast || existsInCustom)) {
         const res = await deleteRemoteBroadcast(broadcastId);
-        if (!res.ok) {
+        if (!res.ok && !res.isLocalOnly) {
           return {
             ok: false,
             error: res.error ?? 'No se pudo eliminar la difusión en la nube.',
@@ -1245,9 +1389,14 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       }
 
       setCustomBroadcasts((prev) => prev.filter((post) => post.id !== broadcastId));
+      if (isInitialBroadcast) {
+        setHiddenBroadcastIds((prev) =>
+          prev.includes(broadcastId) ? prev : [...prev, broadcastId]
+        );
+      }
       return { ok: true };
     },
-    [currentAccount, isAdmin, isModerator, isPastor, t.errors.signInToPost]
+    [currentAccount, customBroadcasts, isAdmin, isModerator, isPastor, t.errors.signInToPost]
   );
 
   const addCommunityPost = useCallback(
@@ -1425,6 +1574,9 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       themeId,
       setThemeId,
       theme,
+      isDark,
+      gold,
+      goldAccent,
       uiScale,
       setUiScale,
       scFont,
@@ -1491,7 +1643,11 @@ export function MersProvider({ children }: { children: React.ReactNode }) {
       t,
       themeId,
       theme,
+      isDark,
+      gold,
+      goldAccent,
       uiScale,
+      setUiScale,
       scFont,
       scSpace,
       notificationPrefs,

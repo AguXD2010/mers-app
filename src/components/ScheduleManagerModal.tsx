@@ -2,28 +2,29 @@ import { Ionicons } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
-  KeyboardAvoidingView,
+  Animated,
+  Keyboard,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useMers } from '../context/MersContext';
-import { LanguageCode } from '../i18n/translations';
+import type { LanguageCode } from '../i18n/translations';
 import {
   DAY_LABELS,
-  WeekdayIndex,
-  WeeklyActivity,
-  normalizeTimeInput,
-  useWeeklyActivities,
+  UnifiedScheduleItem,
+  WEEK_DAYS_ORDER,
+  WeekDay,
+  useUnifiedSchedule,
 } from '../services/weeklyScheduleStore';
+import { useMersDialog } from './MersDialogProvider';
 import {
   GlassAmbientOrbs,
   GlassCard,
@@ -32,187 +33,333 @@ import {
   withAlpha,
 } from './MersMotion';
 
-type ScrollableRef = {
-  scrollTo?: (opts: { y: number; animated?: boolean }) => void;
-};
-
-const WEEKDAYS: WeekdayIndex[] = [0, 1, 2, 3, 4, 5, 6];
-const QUICK_TIMES = ['10:30', '11:00', '18:30', '19:00', '19:30', '20:00'];
+const ROW_HEIGHT = 90;
+const ROW_GAP = 10;
+const SLOT_STEP = ROW_HEIGHT + ROW_GAP;
 
 const COPY: Record<
   LanguageCode,
   {
-    title: string;
-    subtitle: string;
-    addHeading: string;
-    editHeading: string;
-    dayLabel: string;
-    titleLabel: string;
-    titlePh: string;
-    presets: string[];
-    inPersonLabel: string;
-    inPersonPh: string;
-    hasStreamLabel: string;
-    streamLabel: string;
-    streamPh: string;
-    noteLabel: string;
-    notePh: string;
+    header: string;
+    dragHint: string;
     addBtn: string;
-    saveBtn: string;
-    cancelEdit: string;
-    listTitle: string;
-    emptyList: string;
-    deleteTitle: string;
-    deleteMsg: (name: string) => string;
-    deleteBtn: string;
+    editTitle: string;
+    newTitle: string;
+    titlePh: string;
+    notePh: string;
+    inPersonPh: string;
+    streamPh: string;
+    save: string;
     cancel: string;
-    errTitle: string;
-    errTime: string;
-    errStreamTime: string;
-    addedOk: string;
-    updatedOk: string;
-    inPersonChip: string;
-    streamChip: string;
-    noPermission: string;
+    deleteConfirmTitle: string;
+    deleteConfirmMsg: string;
+    deleteBtn: string;
+    resetBtn: string;
+    resetTitle: string;
+    resetMsg: string;
+    validationMsg: string;
+    defaultLabel: string;
+    savedToast: string;
+    reorderedToast: string;
   }
 > = {
   es: {
-    title: 'Horarios de la semana',
-    subtitle: 'Se muestran junto a los horarios fijos en Inicio.',
-    addHeading: 'Nueva actividad',
-    editHeading: 'Editar actividad',
-    dayLabel: 'Día',
-    titleLabel: 'Actividad',
-    titlePh: 'Ej: Reunión de jóvenes',
-    presets: ['Oración', 'Jóvenes', 'Ensayo alabanza', 'Estudio bíblico'],
-    inPersonLabel: 'Hora presencial (24h)',
-    inPersonPh: '19:30',
-    hasStreamLabel: 'También se transmite en vivo',
-    streamLabel: 'Hora en vivo (24h)',
-    streamPh: 'Igual que presencial',
-    noteLabel: 'Nota (opcional)',
-    notePh: 'Ej: Salón principal, traer Biblia',
-    addBtn: 'Agregar actividad',
-    saveBtn: 'Guardar cambios',
-    cancelEdit: 'Cancelar edición',
-    listTitle: 'Actividades agregadas',
-    emptyList: 'Aún no hay actividades extra esta semana.',
-    deleteTitle: 'Eliminar actividad',
-    deleteMsg: (name) => `¿Quitar "${name}" del horario semanal?`,
-    deleteBtn: 'Eliminar',
+    header: 'Gestionar horarios',
+    dragHint: 'Mantén y arrastra el ícono ☰ para reordenar los bloques.',
+    addBtn: 'Agregar bloque',
+    editTitle: 'Editar horario',
+    newTitle: 'Nuevo horario / actividad',
+    titlePh: 'Título (opcional en base, ej. Culto General)',
+    notePh: 'Descripción / nota (opcional)',
+    inPersonPh: 'Hora presencial (ej. 19:30 h)',
+    streamPh: 'Hora transmisión (opcional, ej. 20:00 h)',
+    save: 'Guardar',
     cancel: 'Cancelar',
-    errTitle: 'Escribe el nombre de la actividad.',
-    errTime: 'Usa formato de 24 horas, por ejemplo 19:30.',
-    errStreamTime: 'Revisa la hora en vivo (formato 19:30).',
-    addedOk: 'Actividad agregada al horario.',
-    updatedOk: 'Cambios guardados.',
-    inPersonChip: 'Presencial',
-    streamChip: 'En vivo',
-    noPermission: 'Solo pastores o moderadores pueden editar horarios.',
+    deleteConfirmTitle: 'Eliminar horario',
+    deleteConfirmMsg: '¿Seguro que deseas eliminar este bloque del horario?',
+    deleteBtn: 'Eliminar',
+    resetBtn: 'Restaurar base',
+    resetTitle: 'Restaurar horarios base',
+    resetMsg: 'Esto dejará solo Domingo, Martes y Jueves con sus horas originales.',
+    validationMsg: 'Ingresa al menos la hora presencial.',
+    defaultLabel: 'Base',
+    savedToast: 'Horario actualizado',
+    reorderedToast: 'Orden guardado',
   },
   en: {
-    title: 'Weekly schedules',
-    subtitle: 'Shown alongside fixed schedules on Home.',
-    addHeading: 'New activity',
-    editHeading: 'Edit activity',
-    dayLabel: 'Day',
-    titleLabel: 'Activity',
-    titlePh: 'Ex: Youth meeting',
-    presets: ['Prayer', 'Youth', 'Worship practice', 'Bible study'],
-    inPersonLabel: 'In-person time (24h)',
-    inPersonPh: '19:30',
-    hasStreamLabel: 'Also streamed live',
-    streamLabel: 'Live time (24h)',
-    streamPh: 'Same as in-person',
-    noteLabel: 'Note (optional)',
-    notePh: 'Ex: Main hall',
-    addBtn: 'Add activity',
-    saveBtn: 'Save changes',
-    cancelEdit: 'Cancel edit',
-    listTitle: 'Added activities',
-    emptyList: 'No extra activities added this week yet.',
-    deleteTitle: 'Delete activity',
-    deleteMsg: (name) => `Remove "${name}" from the weekly schedule?`,
-    deleteBtn: 'Delete',
+    header: 'Manage schedules',
+    dragHint: 'Hold and drag the ☰ handle to reorder blocks.',
+    addBtn: 'Add block',
+    editTitle: 'Edit schedule',
+    newTitle: 'New schedule / activity',
+    titlePh: 'Title (optional for defaults)',
+    notePh: 'Description / note (optional)',
+    inPersonPh: 'In-person time (e.g. 19:30 h)',
+    streamPh: 'Stream time (optional, e.g. 20:00 h)',
+    save: 'Save',
     cancel: 'Cancel',
-    errTitle: 'Enter an activity name.',
-    errTime: 'Use 24-hour format, e.g. 19:30.',
-    errStreamTime: 'Check the livestream time (e.g. 19:30).',
-    addedOk: 'Activity added to schedule.',
-    updatedOk: 'Changes saved.',
-    inPersonChip: 'In person',
-    streamChip: 'Live',
-    noPermission: 'Only pastors or moderators can edit schedules.',
+    deleteConfirmTitle: 'Delete schedule',
+    deleteConfirmMsg: 'Remove this block from the schedule?',
+    deleteBtn: 'Delete',
+    resetBtn: 'Restore defaults',
+    resetTitle: 'Restore default schedules',
+    resetMsg: 'Resets to Sunday, Tuesday and Thursday with original times.',
+    validationMsg: 'Enter at least an in-person time.',
+    defaultLabel: 'Default',
+    savedToast: 'Schedule updated',
+    reorderedToast: 'Order saved',
   },
   pt: {
-    title: 'Horários da semana',
-    subtitle: 'Aparecem junto aos horários fixos no Início.',
-    addHeading: 'Nova atividade',
-    editHeading: 'Editar atividade',
-    dayLabel: 'Dia',
-    titleLabel: 'Atividade',
-    titlePh: 'Ex: Encontro de jovens',
-    presets: ['Oração', 'Jovens', 'Ensaio louvor', 'Estudo bíblico'],
-    inPersonLabel: 'Horário presencial (24h)',
-    inPersonPh: '19:30',
-    hasStreamLabel: 'Também ao vivo',
-    streamLabel: 'Horário ao vivo (24h)',
-    streamPh: 'Igual ao presencial',
-    noteLabel: 'Nota (opcional)',
-    notePh: 'Ex: Salão principal',
-    addBtn: 'Adicionar atividade',
-    saveBtn: 'Salvar alterações',
-    cancelEdit: 'Cancelar edição',
-    listTitle: 'Atividades adicionadas',
-    emptyList: 'Nenhuma atividade extra esta semana.',
-    deleteTitle: 'Excluir atividade',
-    deleteMsg: (name) => `Remover "${name}" dos horários da semana?`,
-    deleteBtn: 'Excluir',
+    header: 'Gerenciar horários',
+    dragHint: 'Segure e arraste o ícone ☰ para reordenar os blocos.',
+    addBtn: 'Adicionar bloco',
+    editTitle: 'Editar horário',
+    newTitle: 'Novo horário / atividade',
+    titlePh: 'Título (opcional nos padrões)',
+    notePh: 'Descrição / nota (opcional)',
+    inPersonPh: 'Hora presencial (ex. 19:30 h)',
+    streamPh: 'Hora transmissão (opcional, ex. 20:00 h)',
+    save: 'Salvar',
     cancel: 'Cancelar',
-    errTitle: 'Informe o nome da atividade.',
-    errTime: 'Use o formato 24h, por exemplo 19:30.',
-    errStreamTime: 'Verifique o horário ao vivo (19:30).',
-    addedOk: 'Atividade adicionada.',
-    updatedOk: 'Alterações salvas.',
-    inPersonChip: 'Presencial',
-    streamChip: 'Ao vivo',
-    noPermission: 'Apenas pastores ou moderadores podem editar horários.',
+    deleteConfirmTitle: 'Excluir horário',
+    deleteConfirmMsg: 'Remover este bloco do horário?',
+    deleteBtn: 'Excluir',
+    resetBtn: 'Restaurar padrão',
+    resetTitle: 'Restaurar horários padrão',
+    resetMsg: 'Restaura Domingo, Terça e Quinta com os horários originais.',
+    validationMsg: 'Informe ao menos o horário presencial.',
+    defaultLabel: 'Padrão',
+    savedToast: 'Horário atualizado',
+    reorderedToast: 'Ordem salva',
   },
   fr: {
-    title: 'Horaires de la semaine',
-    subtitle: 'Affichés avec les horaires fixes sur l’Accueil.',
-    addHeading: 'Nouvelle activité',
-    editHeading: 'Modifier l’activité',
-    dayLabel: 'Jour',
-    titleLabel: 'Activité',
-    titlePh: 'Ex : Réunion de jeunes',
-    presets: ['Prière', 'Jeunes', 'Répétition louange', 'Étude biblique'],
-    inPersonLabel: 'Heure sur place (24h)',
-    inPersonPh: '19:30',
-    hasStreamLabel: 'Aussi en direct',
-    streamLabel: 'Heure en direct (24h)',
-    streamPh: 'Identique sur place',
-    noteLabel: 'Note (optionnel)',
-    notePh: 'Ex : Salle principale',
-    addBtn: 'Ajouter l’activité',
-    saveBtn: 'Enregistrer',
-    cancelEdit: 'Annuler l’édition',
-    listTitle: 'Activités ajoutées',
-    emptyList: 'Aucune activité supplémentaire cette semaine.',
-    deleteTitle: 'Supprimer l’activité',
-    deleteMsg: (name) => `Retirer "${name}" des horaires de la semaine ?`,
-    deleteBtn: 'Supprimer',
+    header: 'Gérer les horaires',
+    dragHint: 'Maintenez et glissez ☰ pour réorganiser les blocs.',
+    addBtn: 'Ajouter un bloc',
+    editTitle: 'Modifier l’horaire',
+    newTitle: 'Nouvel horaire / activité',
+    titlePh: 'Titre (optionnel pour les bases)',
+    notePh: 'Description / note (optionnel)',
+    inPersonPh: 'Heure présentiel (ex. 19:30 h)',
+    streamPh: 'Heure direct (optionnel, ex. 20:00 h)',
+    save: 'Enregistrer',
     cancel: 'Annuler',
-    errTitle: 'Indiquez le nom de l’activité.',
-    errTime: 'Utilisez le format 24h, ex. 19:30.',
-    errStreamTime: 'Vérifiez l’heure du direct (19:30).',
-    addedOk: 'Activité ajoutée.',
-    updatedOk: 'Modifications enregistrées.',
-    inPersonChip: 'Sur place',
-    streamChip: 'En direct',
-    noPermission: 'Seuls les pasteurs ou modérateurs peuvent modifier les horaires.',
+    deleteConfirmTitle: 'Supprimer l’horaire',
+    deleteConfirmMsg: 'Supprimer ce bloc de l’horaire ?',
+    deleteBtn: 'Supprimer',
+    resetBtn: 'Réinitialiser',
+    resetTitle: 'Restaurer les horaires de base',
+    resetMsg: 'Remet Dimanche, Mardi et Jeudi avec leurs horaires initiaux.',
+    validationMsg: 'Indiquez au moins l’heure en présentiel.',
+    defaultLabel: 'Base',
+    savedToast: 'Horaire mis à jour',
+    reorderedToast: 'Ordre enregistré',
   },
 };
+
+function moveArrayItem<T>(list: T[], from: number, to: number): T[] {
+  const copy = [...list];
+  const [moved] = copy.splice(from, 1);
+  copy.splice(to, 0, moved);
+  return copy;
+}
+
+function DraggableScheduleRow({
+  item,
+  index,
+  total,
+  isDragging,
+  shiftOffset,
+  dragY,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onMoveStep,
+  onEdit,
+  onDelete,
+  displayTitle,
+  displayNote,
+  dayFull,
+  defaultLabel,
+}: {
+  item: UnifiedScheduleItem;
+  index: number;
+  total: number;
+  isDragging: boolean;
+  shiftOffset: number;
+  dragY: Animated.Value;
+  onDragStart: (idx: number) => void;
+  onDragMove: (dy: number) => void;
+  onDragEnd: () => void;
+  onMoveStep: (idx: number, delta: -1 | 1) => void;
+  onEdit: (item: UnifiedScheduleItem) => void;
+  onDelete: (item: UnifiedScheduleItem) => void;
+  displayTitle: string;
+  displayNote: string;
+  dayFull: string;
+  defaultLabel: string;
+}) {
+  const { theme, scFont } = useMers();
+  const isDark = isDarkColor(theme.bg);
+  const shiftAnim = useRef(new Animated.Value(0)).current;
+
+  const callbacksRef = useRef({
+    index,
+    onDragStart,
+    onDragMove,
+    onDragEnd,
+  });
+  callbacksRef.current = { index, onDragStart, onDragMove, onDragEnd };
+
+  useEffect(() => {
+    Animated.spring(shiftAnim, {
+      toValue: isDragging ? 0 : shiftOffset,
+      damping: 20,
+      stiffness: 240,
+      useNativeDriver: true,
+    }).start();
+  }, [shiftOffset, isDragging, shiftAnim]);
+
+  const handlePan = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        callbacksRef.current.onDragStart(callbacksRef.current.index);
+      },
+      onPanResponderMove: (_, g) => {
+        callbacksRef.current.onDragMove(g.dy);
+      },
+      onPanResponderRelease: () => {
+        callbacksRef.current.onDragEnd();
+      },
+      onPanResponderTerminate: () => {
+        callbacksRef.current.onDragEnd();
+      },
+    })
+  ).current;
+
+  return (
+    <Animated.View
+      style={[
+        styles.rowSlot,
+        {
+          zIndex: isDragging ? 100 : 1,
+          elevation: isDragging ? 10 : 0,
+          transform: [
+            { translateY: isDragging ? dragY : shiftAnim },
+            { scale: isDragging ? 1.03 : 1 },
+          ],
+        },
+      ]}
+    >
+      <GlassCard
+        radius={16}
+        isDark={isDark}
+        surfaceColor={theme.surface}
+        borderColor={
+          isDragging ? theme.gold : withAlpha(theme.borderStrong, 0.75)
+        }
+        intensity={isDragging ? 48 : 28}
+        contentStyle={styles.rowInner}
+      >
+        {/* Asa para arrastrar bloque */}
+        <View
+          {...handlePan.panHandlers}
+          style={[
+            styles.dragHandle,
+            {
+              backgroundColor: isDragging
+                ? theme.goldSoft
+                : withAlpha(theme.surfaceAlt, isDark ? 0.55 : 0.7),
+            },
+          ]}
+        >
+          <Ionicons
+            name="reorder-three-outline"
+            size={22}
+            color={isDragging ? theme.gold : theme.textMuted}
+          />
+        </View>
+
+        <View style={styles.rowInfo}>
+          <View style={styles.rowTitleLine}>
+            <Text
+              numberOfLines={1}
+              style={[
+                styles.rowDay,
+                { color: theme.gold, fontSize: Math.min(scFont(13.5), 17) },
+              ]}
+            >
+              {dayFull}
+            </Text>
+            {item.isDefault ? (
+              <View
+                style={[
+                  styles.defaultChip,
+                  { backgroundColor: theme.goldSoft },
+                ]}
+              >
+                <Text style={[styles.defaultChipText, { color: theme.gold }]}>
+                  {defaultLabel}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.rowSubtitle,
+              { color: theme.text, fontSize: Math.min(scFont(12.5), 16) },
+            ]}
+          >
+            {displayTitle || displayNote}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[styles.rowTimes, { color: theme.textMuted }]}
+          >
+            {item.inPersonTime}
+            {item.streamTime ? ` · En vivo ${item.streamTime}` : ''}
+          </Text>
+        </View>
+
+        {/* Controles rápidos: subir/bajar, editar, eliminar */}
+        <View style={styles.rowActions}>
+          <View style={styles.arrowCol}>
+            <Pressable
+              hitSlop={6}
+              disabled={index === 0}
+              onPress={() => onMoveStep(index, -1)}
+              style={{ opacity: index === 0 ? 0.25 : 1 }}
+            >
+              <Ionicons name="chevron-up" size={16} color={theme.textSoft} />
+            </Pressable>
+            <Pressable
+              hitSlop={6}
+              disabled={index === total - 1}
+              onPress={() => onMoveStep(index, 1)}
+              style={{ opacity: index === total - 1 ? 0.25 : 1 }}
+            >
+              <Ionicons name="chevron-down" size={16} color={theme.textSoft} />
+            </Pressable>
+          </View>
+          <Pressable hitSlop={6} onPress={() => onEdit(item)}>
+            <Ionicons name="pencil-outline" size={17} color={theme.primary} />
+          </Pressable>
+          <Pressable hitSlop={6} onPress={() => onDelete(item)}>
+            <Ionicons
+              name="trash-outline"
+              size={17}
+              color={isDark ? '#F87171' : '#DC2626'}
+            />
+          </Pressable>
+        </View>
+      </GlassCard>
+    </Animated.View>
+  );
+}
 
 export function ScheduleManagerModal({
   visible,
@@ -221,146 +368,198 @@ export function ScheduleManagerModal({
   visible: boolean;
   onClose: () => void;
 }) {
-  const { theme, language, scFont, scSpace, currentAccount, isModerator, isPastor } =
-    useMers();
-  const { activities, addActivity, updateActivity, deleteActivity } =
-    useWeeklyActivities();
-
+  const { theme, t, language, scFont } = useMers();
+  const { showToast, showAlert } = useMersDialog();
   const isDark = isDarkColor(theme.bg);
-  const glassControlBg = withAlpha('#FFFFFF', isDark ? 0.08 : 0.45);
-  const glassControlBorder = withAlpha('#FFFFFF', isDark ? 0.14 : 0.44);
   const c = COPY[language];
-  const canManage = isModerator || isPastor;
 
-  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
-  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const {
+    items,
+    addScheduleItem,
+    updateScheduleItem,
+    reorderScheduleItems,
+    deleteScheduleItem,
+    resetScheduleToDefaults,
+  } = useUnifiedSchedule();
+
+  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const dragY = useRef(new Animated.Value(0)).current;
+  const draggingIdxRef = useRef<number | null>(null);
+  const hoverIdxRef = useRef<number | null>(null);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
 
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [day, setDay] = useState<WeekdayIndex>(6); // Domingo por defecto
-  const [title, setTitle] = useState('');
-  const [inPersonTime, setInPersonTime] = useState('19:30');
-  const [hasStream, setHasStream] = useState(false);
-  const [streamTime, setStreamTime] = useState('');
-  const [note, setNote] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [formDay, setFormDay] = useState<WeekDay>('sun');
+  const [formTitle, setFormTitle] = useState('');
+  const [formNote, setFormNote] = useState('');
+  const [formInPerson, setFormInPerson] = useState('');
+  const [formStream, setFormStream] = useState('');
+  const [kbHeight, setKbHeight] = useState(0);
 
   useEffect(() => {
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const s1 = Keyboard.addListener(showEv, (e) => {
+      setKbHeight(e.endCoordinates?.height ?? 0);
+    });
+    const s2 = Keyboard.addListener(hideEv, () => setKbHeight(0));
     return () => {
-      if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
+      s1.remove();
+      s2.remove();
     };
   }, []);
 
-  useEffect(() => {
-    if (!visible) {
-      setEditingId(null);
-      setFeedback(null);
-    }
-  }, [visible]);
-
-  const showFeedback = (msg: string) => {
-    setFeedback(msg);
-    if (feedbackTimerRef.current) clearTimeout(feedbackTimerRef.current);
-    feedbackTimerRef.current = setTimeout(() => setFeedback(null), 2200);
+  const handleDragStart = (idx: number) => {
+    dragY.setValue(0);
+    draggingIdxRef.current = idx;
+    hoverIdxRef.current = idx;
+    setDraggingIdx(idx);
+    setHoverIdx(idx);
   };
 
-  const resetForm = (keepDay = true) => {
+  const handleDragMove = (dy: number) => {
+    const start = draggingIdxRef.current;
+    if (start === null) return;
+    dragY.setValue(dy);
+    const len = itemsRef.current.length;
+    const rawTarget = start + Math.round(dy / SLOT_STEP);
+    const clamped = Math.max(0, Math.min(len - 1, rawTarget));
+    if (clamped !== hoverIdxRef.current) {
+      hoverIdxRef.current = clamped;
+      setHoverIdx(clamped);
+    }
+  };
+
+  const handleDragEnd = async () => {
+    const start = draggingIdxRef.current;
+    const target = hoverIdxRef.current;
+    draggingIdxRef.current = null;
+    hoverIdxRef.current = null;
+    setDraggingIdx(null);
+    setHoverIdx(null);
+    dragY.setValue(0);
+
+    if (start !== null && target !== null && start !== target) {
+      const next = moveArrayItem(itemsRef.current, start, target);
+      await reorderScheduleItems(next);
+      showToast({ title: c.reorderedToast, tone: 'gold', durationMs: 1800 });
+    }
+  };
+
+  const handleMoveStep = async (idx: number, delta: -1 | 1) => {
+    const target = idx + delta;
+    if (target < 0 || target >= items.length) return;
+    const next = moveArrayItem(items, idx, target);
+    await reorderScheduleItems(next);
+  };
+
+  const openNewForm = () => {
     setEditingId(null);
-    if (!keepDay) setDay(6);
-    setTitle('');
-    setHasStream(false);
-    setStreamTime('');
-    setNote('');
+    setFormDay('fri');
+    setFormTitle('');
+    setFormNote('');
+    setFormInPerson('');
+    setFormStream('');
+    setFormOpen(true);
   };
 
-  const handleSubmit = async () => {
-    if (!canManage) {
-      Alert.alert(c.title, c.noPermission);
-      return;
-    }
+  const openEditForm = (item: UnifiedScheduleItem) => {
+    setEditingId(item.id);
+    setFormDay(item.day);
+    setFormTitle(
+      item.title || (item.dayKey ? t.schedules[item.dayKey] : '')
+    );
+    setFormNote(
+      item.note || (item.noteKey ? t.schedules[item.noteKey] : '')
+    );
+    setFormInPerson(item.inPersonTime);
+    setFormStream(item.streamTime ?? '');
+    setFormOpen(true);
+  };
 
-    const cleanTitle = title.trim();
-    if (!cleanTitle) {
-      Alert.alert(c.title, c.errTitle);
+  const handleSaveForm = async () => {
+    if (!formInPerson.trim()) {
+      showAlert({ title: c.header, message: c.validationMsg, tone: 'gold' });
       return;
-    }
-
-    const normInPerson = normalizeTimeInput(inPersonTime);
-    if (!normInPerson) {
-      Alert.alert(c.title, c.errTime);
-      return;
-    }
-
-    let normStream: string | undefined;
-    if (hasStream) {
-      const candidate = streamTime.trim() || normInPerson;
-      const parsed = normalizeTimeInput(candidate);
-      if (!parsed) {
-        Alert.alert(c.title, c.errStreamTime);
-        return;
-      }
-      normStream = parsed;
     }
 
     if (editingId) {
-      await updateActivity(editingId, {
-        day,
-        title: cleanTitle,
-        note,
-        inPersonTime: normInPerson,
-        streamTime: normStream,
+      await updateScheduleItem(editingId, {
+        day: formDay,
+        title: formTitle,
+        note: formNote,
+        inPersonTime: formInPerson,
+        streamTime: formStream,
       });
-      resetForm(true);
-      showFeedback(c.updatedOk);
     } else {
-      await addActivity({
-        day,
-        title: cleanTitle,
-        note,
-        inPersonTime: normInPerson,
-        streamTime: normStream,
-        createdByRole: isPastor ? 'pastor' : 'moderator',
-        createdByName: currentAccount?.displayName,
+      await addScheduleItem({
+        day: formDay,
+        title: formTitle,
+        note: formNote,
+        inPersonTime: formInPerson,
+        streamTime: formStream,
       });
-      setInPersonTime(normInPerson);
-      resetForm(true);
-      showFeedback(c.addedOk);
     }
+
+    Keyboard.dismiss();
+    setFormOpen(false);
+    setEditingId(null);
+    showToast({ title: c.savedToast, tone: 'success', durationMs: 2000 });
   };
 
-  const handleEdit = (item: WeeklyActivity) => {
-    setEditingId(item.id);
-    setDay(item.day);
-    setTitle(item.title);
-    setInPersonTime(item.inPersonTime);
-    setHasStream(Boolean(item.streamTime));
-    setStreamTime(item.streamTime ?? '');
-    setNote(item.note ?? '');
-    (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
-      y: 0,
-      animated: true,
+  const confirmDelete = (item: UnifiedScheduleItem) => {
+    showAlert({
+      title: c.deleteConfirmTitle,
+      message: c.deleteConfirmMsg,
+      tone: 'danger',
+      buttons: [
+        { text: c.cancel, style: 'cancel' },
+        {
+          text: c.deleteBtn,
+          style: 'destructive',
+          onPress: async () => {
+            const res = await deleteScheduleItem(item.id);
+            if (!res.ok && res.error) {
+              showToast({
+                title: c.deleteConfirmTitle,
+                message: res.error,
+                tone: 'warning',
+              });
+            }
+          },
+        },
+      ],
     });
   };
 
-  const handleDelete = (item: WeeklyActivity) => {
-    Alert.alert(c.deleteTitle, c.deleteMsg(item.title), [
-      { text: c.cancel, style: 'cancel' },
-      {
-        text: c.deleteBtn,
-        style: 'destructive',
-        onPress: () => {
-          deleteActivity(item.id).catch(() => undefined);
-          if (editingId === item.id) resetForm(true);
+  const confirmReset = () => {
+    showAlert({
+      title: c.resetTitle,
+      message: c.resetMsg,
+      tone: 'gold',
+      buttons: [
+        { text: c.cancel, style: 'cancel' },
+        {
+          text: c.resetBtn,
+          style: 'default',
+          onPress: async () => {
+            await resetScheduleToDefaults();
+            showToast({ title: c.savedToast, tone: 'gold', durationMs: 2000 });
+          },
         },
-      },
-    ]);
+      ],
+    });
   };
+
+  const controlBg = withAlpha(theme.surfaceAlt, isDark ? 0.56 : 0.72);
+  const controlBorder = withAlpha(isDark ? '#FFFFFF' : '#18181B', 0.14);
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView
-        edges={['top', 'bottom', 'left', 'right']}
-        style={[styles.safeArea, { backgroundColor: theme.bg }]}
-      >
+      <SafeAreaView style={[styles.safe, { backgroundColor: theme.bg }]}>
         <GlassAmbientOrbs
           primary={theme.primary}
           secondary={theme.secondary}
@@ -381,73 +580,145 @@ export function ScheduleManagerModal({
           <View
             style={[
               StyleSheet.absoluteFill,
-              { backgroundColor: withAlpha(theme.surface, isDark ? 0.62 : 0.78) },
+              {
+                backgroundColor: withAlpha(
+                  theme.surface,
+                  isDark ? 0.65 : 0.88
+                ),
+              },
             ]}
           />
-          <View style={styles.flexOne}>
-            <Text style={[styles.headerTitle, { color: theme.text, fontSize: scFont(17) }]}>
-              {c.title}
-            </Text>
-            <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(11.5) }]}>
-              {c.subtitle}
-            </Text>
-          </View>
-          <Pressable hitSlop={10} onPress={onClose}>
+          <Text
+            style={[
+              styles.headerTitle,
+              { color: theme.gold, fontSize: Math.min(scFont(17), 23) },
+            ]}
+          >
+            {c.header}
+          </Text>
+          <Pressable hitSlop={8} onPress={onClose}>
             <Ionicons name="close" size={24} color={theme.text} />
           </Pressable>
         </View>
 
-        <KeyboardAvoidingView
-          style={styles.flexOne}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <ScrollView
+          scrollEnabled={draggingIdx === null}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollBody,
+            { paddingBottom: 40 + kbHeight },
+          ]}
         >
-          <ScrollView
-            ref={scrollRef}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={{
-              padding: scSpace(16),
-              paddingBottom: scSpace(32),
-              gap: scSpace(14),
-            }}
-          >
-            {/* Formulario rápido */}
+          <Text style={[styles.hint, { color: theme.textMuted }]}>
+            {c.dragHint}
+          </Text>
+
+          <View style={styles.listWrap}>
+            {items.map((item, idx) => {
+              let shift = 0;
+              if (draggingIdx !== null && hoverIdx !== null) {
+                if (draggingIdx < hoverIdx && idx > draggingIdx && idx <= hoverIdx) {
+                  shift = -SLOT_STEP;
+                } else if (
+                  draggingIdx > hoverIdx &&
+                  idx >= hoverIdx &&
+                  idx < draggingIdx
+                ) {
+                  shift = SLOT_STEP;
+                }
+              }
+
+              const dayFull = DAY_LABELS[language].full[item.day];
+              const displayTitle =
+                item.title || (item.dayKey ? t.schedules[item.dayKey] : '');
+              const displayNote =
+                item.note || (item.noteKey ? t.schedules[item.noteKey] : '');
+
+              return (
+                <DraggableScheduleRow
+                  key={item.id}
+                  item={item}
+                  index={idx}
+                  total={items.length}
+                  isDragging={draggingIdx === idx}
+                  shiftOffset={shift}
+                  dragY={dragY}
+                  onDragStart={handleDragStart}
+                  onDragMove={handleDragMove}
+                  onDragEnd={handleDragEnd}
+                  onMoveStep={handleMoveStep}
+                  onEdit={openEditForm}
+                  onDelete={confirmDelete}
+                  displayTitle={displayTitle}
+                  displayNote={displayNote}
+                  dayFull={dayFull}
+                  defaultLabel={c.defaultLabel}
+                />
+              );
+            })}
+          </View>
+
+          <View style={styles.topBtns}>
+            <ScalePressable
+              style={[
+                styles.addBtn,
+                { backgroundColor: theme.primary, flex: 1 },
+              ]}
+              onPress={openNewForm}
+            >
+              <Ionicons
+                name="add-circle-outline"
+                size={18}
+                color={theme.primaryText}
+              />
+              <Text style={[styles.addBtnText, { color: theme.primaryText }]}>
+                {c.addBtn}
+              </Text>
+            </ScalePressable>
+
+            <ScalePressable
+              style={[
+                styles.resetBtn,
+                { backgroundColor: controlBg, borderColor: controlBorder },
+              ]}
+              onPress={confirmReset}
+            >
+              <Ionicons name="refresh-outline" size={16} color={theme.text} />
+              <Text style={[styles.resetBtnText, { color: theme.text }]}>
+                {c.resetBtn}
+              </Text>
+            </ScalePressable>
+          </View>
+
+          {formOpen ? (
             <GlassCard
               radius={20}
               isDark={isDark}
               surfaceColor={theme.surface}
-              borderColor={withAlpha(theme.borderStrong, 0.88)}
-              intensity={34}
-              contentStyle={{ padding: scSpace(15), gap: scSpace(11) }}
+              borderColor={theme.goldBorder}
+              intensity={38}
+              contentStyle={{ padding: 15, gap: 11 }}
             >
-              <View style={styles.rowBetween}>
-                <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(15.5) }]}>
-                  {editingId ? c.editHeading : c.addHeading}
-                </Text>
-                {editingId ? (
-                  <Pressable hitSlop={6} onPress={() => resetForm(true)}>
-                    <Text style={{ color: theme.textMuted, fontSize: scFont(12), fontWeight: '700' }}>
-                      {c.cancelEdit}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <Text style={[styles.label, { color: theme.textMuted, fontSize: scFont(12) }]}>
-                {c.dayLabel}
+              <Text style={[styles.formTitle, { color: theme.gold }]}>
+                {editingId ? c.editTitle : c.newTitle}
               </Text>
-              <View style={styles.daysWrap}>
-                {WEEKDAYS.map((d) => {
-                  const active = day === d;
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.daysRow}
+              >
+                {WEEK_DAYS_ORDER.map((day) => {
+                  const active = formDay === day;
                   return (
-                    <ScalePressable
-                      key={d}
-                      onPress={() => setDay(d)}
+                    <Pressable
+                      key={day}
+                      onPress={() => setFormDay(day)}
                       style={[
                         styles.dayChip,
                         {
-                          backgroundColor: active ? theme.primary : glassControlBg,
-                          borderColor: active ? theme.primary : glassControlBorder,
+                          backgroundColor: active ? theme.gold : controlBg,
+                          borderColor: active ? theme.gold : controlBorder,
                         },
                       ]}
                     >
@@ -455,442 +726,204 @@ export function ScheduleManagerModal({
                         style={[
                           styles.dayChipText,
                           {
-                            color: active ? theme.primaryText : theme.textSoft,
-                            fontSize: scFont(12),
+                            color: active
+                              ? isDark
+                                ? '#0C0C0D'
+                                : '#FFFFFF'
+                              : theme.textSoft,
                           },
                         ]}
                       >
-                        {DAY_LABELS[language].short[d]}
+                        {DAY_LABELS[language].short[day]}
                       </Text>
-                    </ScalePressable>
+                    </Pressable>
                   );
                 })}
-              </View>
+              </ScrollView>
 
-              <Text style={[styles.label, { color: theme.textMuted, fontSize: scFont(12) }]}>
-                {c.titleLabel}
-              </Text>
               <TextInput
-                value={title}
-                onChangeText={setTitle}
-                maxLength={60}
+                value={formTitle}
+                onChangeText={setFormTitle}
                 placeholder={c.titlePh}
                 placeholderTextColor={theme.textMuted}
                 style={[
                   styles.input,
                   {
-                    backgroundColor: glassControlBg,
-                    borderColor: glassControlBorder,
+                    backgroundColor: controlBg,
+                    borderColor: controlBorder,
                     color: theme.text,
-                    fontSize: scFont(14),
                   },
                 ]}
               />
-              <View style={styles.chipsWrap}>
-                {c.presets.map((preset) => (
-                  <Pressable
-                    key={preset}
-                    onPress={() => setTitle(preset)}
-                    style={[
-                      styles.quickChip,
-                      {
-                        backgroundColor: withAlpha(theme.secondary, isDark ? 0.16 : 0.14),
-                        borderColor: withAlpha(theme.secondary, 0.35),
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        color: theme.secondary,
-                        fontSize: scFont(11.5),
-                        fontWeight: '700',
-                      }}
-                    >
-                      + {preset}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
-              <Text style={[styles.label, { color: theme.textMuted, fontSize: scFont(12) }]}>
-                {c.inPersonLabel}
-              </Text>
               <TextInput
-                value={inPersonTime}
-                onChangeText={setInPersonTime}
-                keyboardType="numbers-and-punctuation"
-                maxLength={5}
-                placeholder={c.inPersonPh}
-                placeholderTextColor={theme.textMuted}
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: glassControlBg,
-                    borderColor: glassControlBorder,
-                    color: theme.text,
-                    fontSize: scFont(14),
-                  },
-                ]}
-              />
-              <View style={styles.chipsWrap}>
-                {QUICK_TIMES.map((timeOpt) => {
-                  const selected = inPersonTime.trim() === timeOpt;
-                  return (
-                    <Pressable
-                      key={timeOpt}
-                      onPress={() => {
-                        setInPersonTime(timeOpt);
-                        if (hasStream && !streamTime.trim()) {
-                          setStreamTime(timeOpt);
-                        }
-                      }}
-                      style={[
-                        styles.quickChip,
-                        {
-                          backgroundColor: selected
-                            ? withAlpha(theme.primary, 0.22)
-                            : glassControlBg,
-                          borderColor: selected ? theme.primary : glassControlBorder,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: selected ? theme.primary : theme.textSoft,
-                          fontSize: scFont(11.5),
-                          fontWeight: '700',
-                        }}
-                      >
-                        {timeOpt}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <View style={styles.switchRow}>
-                <Text style={[styles.switchLabel, { color: theme.text, fontSize: scFont(13) }]}>
-                  {c.hasStreamLabel}
-                </Text>
-                <Switch
-                  value={hasStream}
-                  onValueChange={(val) => {
-                    setHasStream(val);
-                    if (val && !streamTime.trim()) {
-                      setStreamTime(inPersonTime);
-                    }
-                  }}
-                  trackColor={{ false: theme.border, true: theme.secondary }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-
-              {hasStream ? (
-                <>
-                  <Text style={[styles.label, { color: theme.textMuted, fontSize: scFont(12) }]}>
-                    {c.streamLabel}
-                  </Text>
-                  <TextInput
-                    value={streamTime}
-                    onChangeText={setStreamTime}
-                    keyboardType="numbers-and-punctuation"
-                    maxLength={5}
-                    placeholder={c.streamPh}
-                    placeholderTextColor={theme.textMuted}
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: glassControlBg,
-                        borderColor: glassControlBorder,
-                        color: theme.text,
-                        fontSize: scFont(14),
-                      },
-                    ]}
-                  />
-                </>
-              ) : null}
-
-              <Text style={[styles.label, { color: theme.textMuted, fontSize: scFont(12) }]}>
-                {c.noteLabel}
-              </Text>
-              <TextInput
-                value={note}
-                onChangeText={setNote}
-                maxLength={80}
+                value={formNote}
+                onChangeText={setFormNote}
                 placeholder={c.notePh}
                 placeholderTextColor={theme.textMuted}
                 style={[
                   styles.input,
                   {
-                    backgroundColor: glassControlBg,
-                    borderColor: glassControlBorder,
+                    backgroundColor: controlBg,
+                    borderColor: controlBorder,
                     color: theme.text,
-                    fontSize: scFont(14),
+                  },
+                ]}
+              />
+              <TextInput
+                value={formInPerson}
+                onChangeText={setFormInPerson}
+                placeholder={c.inPersonPh}
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: controlBg,
+                    borderColor: controlBorder,
+                    color: theme.text,
+                  },
+                ]}
+              />
+              <TextInput
+                value={formStream}
+                onChangeText={setFormStream}
+                placeholder={c.streamPh}
+                placeholderTextColor={theme.textMuted}
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: controlBg,
+                    borderColor: controlBorder,
+                    color: theme.text,
                   },
                 ]}
               />
 
-              {feedback ? (
-                <View
+              <View style={styles.formBtnRow}>
+                <ScalePressable
                   style={[
-                    styles.feedbackPill,
-                    { backgroundColor: 'rgba(52, 211, 153, 0.16)', borderColor: '#34D399' },
+                    styles.resetBtn,
+                    {
+                      flex: 1,
+                      backgroundColor: controlBg,
+                      borderColor: controlBorder,
+                    },
                   ]}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setFormOpen(false);
+                    setEditingId(null);
+                  }}
                 >
-                  <Ionicons name="checkmark-circle" size={16} color="#34D399" />
-                  <Text style={{ color: '#34D399', fontSize: scFont(12.5), fontWeight: '700' }}>
-                    {feedback}
+                  <Text style={[styles.resetBtnText, { color: theme.text }]}>
+                    {c.cancel}
                   </Text>
-                </View>
-              ) : null}
-
-              <ScalePressable
-                style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
-                onPress={() => {
-                  void handleSubmit();
-                }}
-              >
-                <Ionicons
-                  name={editingId ? 'save-outline' : 'add-circle-outline'}
-                  size={18}
-                  color={theme.primaryText}
-                />
-                <Text
+                </ScalePressable>
+                <ScalePressable
                   style={[
-                    styles.primaryBtnText,
-                    { color: theme.primaryText, fontSize: scFont(14) },
+                    styles.addBtn,
+                    { flex: 1, backgroundColor: theme.gold },
                   ]}
+                  onPress={handleSaveForm}
                 >
-                  {editingId ? c.saveBtn : c.addBtn}
-                </Text>
-              </ScalePressable>
+                  <Text
+                    style={[
+                      styles.addBtnText,
+                      { color: isDark ? '#0C0C0D' : '#FFFFFF' },
+                    ]}
+                  >
+                    {c.save}
+                  </Text>
+                </ScalePressable>
+              </View>
             </GlassCard>
-
-            {/* Lista de actividades */}
-            <Text style={[styles.sectionTitle, { color: theme.text, fontSize: scFont(15.5) }]}>
-              {c.listTitle} ({activities.length})
-            </Text>
-
-            {activities.length === 0 ? (
-              <GlassCard
-                radius={16}
-                isDark={isDark}
-                surfaceColor={theme.surface}
-                intensity={28}
-                contentStyle={styles.emptyInner}
-              >
-                <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12.5) }]}>
-                  {c.emptyList}
-                </Text>
-              </GlassCard>
-            ) : (
-              activities.map((item) => (
-                <GlassCard
-                  key={item.id}
-                  radius={18}
-                  isDark={isDark}
-                  surfaceColor={theme.surface}
-                  borderColor={
-                    editingId === item.id ? withAlpha(theme.primary, 0.85) : undefined
-                  }
-                  intensity={30}
-                  contentStyle={{ padding: scSpace(14), gap: 8 }}
-                >
-                  <View style={styles.rowBetween}>
-                    <View
-                      style={[
-                        styles.dayTag,
-                        { backgroundColor: withAlpha(theme.primary, 0.16) },
-                      ]}
-                    >
-                      <Text
-                        style={{
-                          color: theme.primary,
-                          fontSize: scFont(11),
-                          fontWeight: '800',
-                        }}
-                      >
-                        {DAY_LABELS[language].full[item.day]}
-                      </Text>
-                    </View>
-
-                    <View style={styles.itemActions}>
-                      <Pressable
-                        hitSlop={8}
-                        onPress={() => handleEdit(item)}
-                        style={[
-                          styles.iconBtn,
-                          { backgroundColor: glassControlBg, borderColor: glassControlBorder },
-                        ]}
-                      >
-                        <Ionicons name="create-outline" size={16} color={theme.textSoft} />
-                      </Pressable>
-                      <Pressable
-                        hitSlop={8}
-                        onPress={() => handleDelete(item)}
-                        style={[
-                          styles.iconBtn,
-                          {
-                            backgroundColor: 'rgba(248,113,113,0.14)',
-                            borderColor: 'rgba(248,113,113,0.45)',
-                          },
-                        ]}
-                      >
-                        <Ionicons name="trash-outline" size={16} color="#F87171" />
-                      </Pressable>
-                    </View>
-                  </View>
-
-                  <Text style={[styles.itemTitle, { color: theme.text, fontSize: scFont(14.5) }]}>
-                    {item.title}
-                  </Text>
-                  {item.note ? (
-                    <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
-                      {item.note}
-                    </Text>
-                  ) : null}
-
-                  <View style={styles.chipsWrap}>
-                    <View style={[styles.timeBadge, { backgroundColor: glassControlBg }]}>
-                      <Ionicons name="people-outline" size={12} color={theme.primary} />
-                      <Text
-                        style={{
-                          color: theme.primary,
-                          fontSize: scFont(11.5),
-                          fontWeight: '700',
-                        }}
-                      >
-                        {c.inPersonChip} {item.inPersonTime}
-                      </Text>
-                    </View>
-                    {item.streamTime ? (
-                      <View
-                        style={[styles.timeBadge, { backgroundColor: theme.secondarySoft }]}
-                      >
-                        <Ionicons name="radio-outline" size={12} color={theme.secondary} />
-                        <Text
-                          style={{
-                            color: theme.secondary,
-                            fontSize: scFont(11.5),
-                            fontWeight: '700',
-                          }}
-                        >
-                          {c.streamChip} {item.streamTime}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </GlassCard>
-              ))
-            )}
-          </ScrollView>
-        </KeyboardAvoidingView>
+          ) : null}
+        </ScrollView>
       </SafeAreaView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1 },
-  flexOne: { flex: 1 },
+  safe: { flex: 1 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
   headerTitle: { fontWeight: '800' },
-  cardTitle: { fontWeight: '800' },
-  sectionTitle: { fontWeight: '800', marginTop: 2 },
-  label: { fontWeight: '700' },
-  meta: {},
-  rowBetween: {
+  scrollBody: { padding: 16, gap: 14 },
+  hint: { fontSize: 12.5, lineHeight: 18 },
+  listWrap: { gap: ROW_GAP },
+  rowSlot: { height: ROW_HEIGHT },
+  rowInner: {
+    height: ROW_HEIGHT,
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
-  },
-  daysWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  dayChip: {
-    borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-  },
-  dayChipText: { fontWeight: '800' },
-  chipsWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  quickChip: {
-    borderRadius: 999,
-    borderWidth: 1,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    gap: 10,
   },
-  input: {
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  switchRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 12,
-  },
-  switchLabel: { fontWeight: '700', flex: 1 },
-  feedbackPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+  dragHandle: {
+    width: 34,
+    height: 56,
     borderRadius: 10,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  primaryBtn: {
+  rowInfo: { flex: 1, gap: 2 },
+  rowTitleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rowDay: { fontWeight: '800' },
+  defaultChip: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 },
+  defaultChipText: { fontSize: 10, fontWeight: '800' },
+  rowSubtitle: { fontWeight: '700' },
+  rowTimes: { fontSize: 11.5 },
+  rowActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingRight: 2,
+  },
+  arrowCol: { alignItems: 'center', justifyContent: 'center', gap: 2 },
+  topBtns: { flexDirection: 'row', gap: 10 },
+  addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: 6,
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 14,
   },
-  primaryBtnText: { fontWeight: '800' },
-  emptyInner: { padding: 18, alignItems: 'center' },
-  dayTag: {
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  itemActions: { flexDirection: 'row', gap: 8 },
-  iconBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  itemTitle: { fontWeight: '700' },
-  timeBadge: {
+  addBtnText: { fontWeight: '800', fontSize: 13.5 },
+  resetBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    borderRadius: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
   },
+  resetBtnText: { fontWeight: '700', fontSize: 13 },
+  formTitle: { fontSize: 15.5, fontWeight: '800' },
+  daysRow: { gap: 8, paddingVertical: 2 },
+  dayChip: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  dayChipText: { fontSize: 12.5, fontWeight: '800' },
+  input: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+  },
+  formBtnRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
 });

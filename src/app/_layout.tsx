@@ -1,8 +1,8 @@
-import { Ionicons } from "@expo/vector-icons";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
-import { Tabs, router } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Tabs, router } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
   Keyboard,
@@ -13,23 +13,25 @@ import {
   StyleSheet,
   Text,
   View,
-} from "react-native";
+} from 'react-native';
 import {
   SafeAreaProvider,
   useSafeAreaInsets,
-} from "react-native-safe-area-context";
+} from 'react-native-safe-area-context';
+import { MersDialogProvider } from '../components/MersDialogProvider';
 import {
   FLOATING_TAB_BASE_HEIGHT,
   PulseDot,
   isDarkColor,
   withAlpha,
-} from "../components/MersMotion";
-import { MersVideoPlayerModal } from "../components/MersVideoPlayerModal";
-import { MersProvider, useMers } from "../context/MersContext";
-import type { LanguageCode } from "../i18n/translations";
+} from '../components/MersMotion';
+import { MersVideoPlayerModal } from '../components/MersVideoPlayerModal';
+import { TabSwipeWrapper } from '../components/TabSwipeWrapper';
+import { MersProvider, useMers } from '../context/MersContext';
+import type { LanguageCode } from '../i18n/translations';
 
 type ExpoTabBarProps = Parameters<
-  NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>
+  NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>
 >[0];
 
 type EmitableNavigation = {
@@ -44,10 +46,10 @@ type EmitableNavigation = {
 const BAR_PAD = 5;
 
 const BIBLE_TAB_LABELS: Record<LanguageCode, string> = {
-  es: "Biblia",
-  en: "Bible",
-  pt: "Bíblia",
-  fr: "Bible",
+  es: 'Biblia',
+  en: 'Bible',
+  pt: 'Bíblia',
+  fr: 'Bible',
 };
 
 const TAB_ICON_MAP: Record<
@@ -57,25 +59,25 @@ const TAB_ICON_MAP: Record<
     inactive: keyof typeof Ionicons.glyphMap;
   }
 > = {
-  index: { active: "home", inactive: "home-outline" },
-  videos: { active: "play-circle", inactive: "play-circle-outline" },
-  biblia: { active: "book", inactive: "book-outline" },
-  comunidad: { active: "chatbubbles", inactive: "chatbubbles-outline" },
-  perfil: { active: "person", inactive: "person-outline" },
+  index: { active: 'home', inactive: 'home-outline' },
+  videos: { active: 'play-circle', inactive: 'play-circle-outline' },
+  biblia: { active: 'book', inactive: 'book-outline' },
+  comunidad: { active: 'chatbubbles', inactive: 'chatbubbles-outline' },
+  perfil: { active: 'person', inactive: 'person-outline' },
 };
 
 function getTabPath(routeName: string) {
   switch (routeName) {
-    case "index":
-      return "/" as const;
-    case "videos":
-      return "/videos" as const;
-    case "biblia":
-      return "/biblia" as const;
-    case "comunidad":
-      return "/comunidad" as const;
-    case "perfil":
-      return "/perfil" as const;
+    case 'index':
+      return '/' as const;
+    case 'videos':
+      return '/videos' as const;
+    case 'biblia':
+      return '/biblia' as const;
+    case 'comunidad':
+      return '/comunidad' as const;
+    case 'perfil':
+      return '/perfil' as const;
     default:
       return `/${routeName}` as never;
   }
@@ -84,13 +86,14 @@ function getTabPath(routeName: string) {
 function DynamicStatusBar() {
   const { theme } = useMers();
   const isDark = isDarkColor(theme.bg);
-  return <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />;
+  return <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />;
 }
 
-function FloatingGlassTabBar(rawProps: unknown) {
-  const { state, descriptors, navigation } = rawProps as ExpoTabBarProps & {
-    navigation?: EmitableNavigation;
-  };
+function FloatingGlassTabBar(props: ExpoTabBarProps) {
+  const { state, descriptors } = props;
+  const navigation = (props as unknown as { navigation?: unknown }).navigation as unknown as
+    | EmitableNavigation
+    | undefined;
   const { theme, isLive, scFont, scSpace } = useMers();
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -102,7 +105,10 @@ function FloatingGlassTabBar(rawProps: unknown) {
   const prevIndexRef = useRef(state.index);
   const activeAnimRef = useRef<Animated.CompositeAnimation | null>(null);
 
-  const rawBarHeight = Math.round(scSpace(FLOATING_TAB_BASE_HEIGHT));
+  const rawBarHeight = Math.min(
+    Math.round(scSpace(FLOATING_TAB_BASE_HEIGHT)),
+    72
+  );
   const barHeight = rawBarHeight % 2 === 0 ? rawBarHeight : rawBarHeight + 1;
   const pillRadius = barHeight / 2;
 
@@ -116,14 +122,14 @@ function FloatingGlassTabBar(rawProps: unknown) {
 
   useEffect(() => {
     const showEvent =
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent =
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, () =>
-      setKeyboardVisible(true),
+      setKeyboardVisible(true)
     );
     const hideSub = Keyboard.addListener(hideEvent, () =>
-      setKeyboardVisible(false),
+      setKeyboardVisible(false)
     );
     return () => {
       showSub.remove();
@@ -196,8 +202,8 @@ function FloatingGlassTabBar(rawProps: unknown) {
 
   const isDark = isDarkColor(theme.bg);
   const bottomOffset = Math.max(insets.bottom, 10);
-  const tabLabelSize = Math.min(Math.max(Math.round(scFont(10)), 9), 11.5);
-  const iconBaseSize = Math.min(Math.max(Math.round(scSpace(21)), 18), 23);
+  const tabLabelSize = Math.min(Math.max(Math.round(scFont(10)), 9), 12.5);
+  const iconBaseSize = Math.min(Math.max(Math.round(scSpace(21)), 18), 24);
 
   const handleInnerLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -205,7 +211,7 @@ function FloatingGlassTabBar(rawProps: unknown) {
     setInnerSize((prev) =>
       Math.abs(prev.width - width) < 0.5 && Math.abs(prev.height - height) < 0.5
         ? prev
-        : { width, height },
+        : { width, height }
     );
   };
 
@@ -225,9 +231,9 @@ function FloatingGlassTabBar(rawProps: unknown) {
           {
             height: barHeight,
             borderRadius: pillRadius,
-            ...(Platform.OS === "ios"
+            ...(Platform.OS === 'ios'
               ? {
-                  shadowColor: "#000000",
+                  shadowColor: '#000000',
                   shadowOpacity: isDark ? 0.48 : 0.18,
                   shadowRadius: 20,
                   shadowOffset: { width: 0, height: 10 },
@@ -241,13 +247,16 @@ function FloatingGlassTabBar(rawProps: unknown) {
             styles.floatingGlassClip,
             {
               borderRadius: pillRadius,
-              borderColor: withAlpha("#FFFFFF", isDark ? 0.18 : 0.62),
+              borderColor: withAlpha(
+                isDark ? '#FFFFFF' : '#18181B',
+                isDark ? 0.18 : 0.12
+              ),
             },
           ]}
         >
           <BlurView
             intensity={55}
-            tint={isDark ? "dark" : "light"}
+            tint={isDark ? 'dark' : 'light'}
             style={StyleSheet.absoluteFill}
           />
           <View
@@ -256,7 +265,7 @@ function FloatingGlassTabBar(rawProps: unknown) {
               {
                 backgroundColor: withAlpha(
                   theme.tabBarBg,
-                  isDark ? 0.62 : 0.76,
+                  isDark ? 0.62 : 0.78
                 ),
               },
             ]}
@@ -266,14 +275,14 @@ function FloatingGlassTabBar(rawProps: unknown) {
             colors={
               isDark
                 ? [
-                    "rgba(255,255,255,0.16)",
-                    "rgba(255,255,255,0.03)",
-                    "rgba(255,255,255,0)",
+                    'rgba(255,255,255,0.16)',
+                    'rgba(255,255,255,0.03)',
+                    'rgba(255,255,255,0)',
                   ]
                 : [
-                    "rgba(255,255,255,0.6)",
-                    "rgba(255,255,255,0.16)",
-                    "rgba(255,255,255,0)",
+                    'rgba(255,255,255,0.6)',
+                    'rgba(255,255,255,0.16)',
+                    'rgba(255,255,255,0)',
                   ]
             }
             start={{ x: 0, y: 0 }}
@@ -286,8 +295,8 @@ function FloatingGlassTabBar(rawProps: unknown) {
               styles.topHairline,
               {
                 backgroundColor: isDark
-                  ? "rgba(255,255,255,0.32)"
-                  : "rgba(255,255,255,0.85)",
+                  ? 'rgba(255,255,255,0.32)'
+                  : 'rgba(24,24,27,0.09)',
               },
             ]}
           />
@@ -303,14 +312,8 @@ function FloatingGlassTabBar(rawProps: unknown) {
                       width: indicatorWidth,
                       height: indicatorHeight,
                       borderRadius: indicatorRadius,
-                      backgroundColor: withAlpha(
-                        theme.primary,
-                        isDark ? 0.2 : 0.16,
-                      ),
-                      borderColor: withAlpha(
-                        theme.primary,
-                        isDark ? 0.42 : 0.38,
-                      ),
+                      backgroundColor: theme.goldSoft,
+                      borderColor: theme.goldBorder,
                       transform: [{ translateX }, { scaleX }],
                     },
                   ]}
@@ -320,14 +323,14 @@ function FloatingGlassTabBar(rawProps: unknown) {
                     colors={
                       isDark
                         ? [
-                            "rgba(255,255,255,0.16)",
-                            "rgba(255,255,255,0.03)",
-                            "rgba(255,255,255,0)",
+                            'rgba(212,175,55,0.18)',
+                            'rgba(255,255,255,0.03)',
+                            'rgba(255,255,255,0)',
                           ]
                         : [
-                            "rgba(255,255,255,0.55)",
-                            "rgba(255,255,255,0.14)",
-                            "rgba(255,255,255,0)",
+                            'rgba(154,116,24,0.14)',
+                            'rgba(255,255,255,0.14)',
+                            'rgba(255,255,255,0)',
                           ]
                     }
                     start={{ x: 0, y: 0 }}
@@ -343,38 +346,37 @@ function FloatingGlassTabBar(rawProps: unknown) {
               {state.routes.map((route, index) => {
                 const descriptor = descriptors[route.key] as unknown as
                   | {
-                      options?: ExpoTabBarProps["descriptors"][string]["options"];
+                      options?: ExpoTabBarProps['descriptors'][string]['options'];
                       navigation?: EmitableNavigation;
                     }
                   | undefined;
                 const options = descriptor?.options;
                 const isFocused = state.index === index;
                 const label =
-                  typeof options?.tabBarLabel === "string"
+                  typeof options?.tabBarLabel === 'string'
                     ? options.tabBarLabel
                     : (options?.title ?? route.name);
 
                 const iconDef = TAB_ICON_MAP[route.name] ?? {
-                  active: "ellipse",
-                  inactive: "ellipse-outline",
+                  active: 'ellipse',
+                  inactive: 'ellipse-outline',
                 };
-                const tintColor = isFocused ? theme.primary : theme.textMuted;
-                const showLiveDot = route.name === "videos" && isLive;
+                const tintColor = isFocused ? theme.gold : theme.textMuted;
+                const showLiveDot = route.name === 'videos' && isLive;
                 const targetPath = getTabPath(route.name);
 
-                const nav = navigation;
                 const descNav = descriptor?.navigation;
 
                 const onPress = () => {
-                  if (typeof nav?.emit === "function") {
-                    const event = nav.emit({
-                      type: "tabPress",
+                  if (typeof navigation?.emit === 'function') {
+                    const event = navigation.emit({
+                      type: 'tabPress',
                       target: route.key,
                       canPreventDefault: true,
                     });
                     if (!isFocused && !event?.defaultPrevented) {
-                      if (typeof nav.navigate === "function") {
-                        nav.navigate(route.name, route.params);
+                      if (typeof navigation.navigate === 'function') {
+                        navigation.navigate(route.name, route.params);
                       } else {
                         router.navigate(targetPath);
                       }
@@ -382,9 +384,9 @@ function FloatingGlassTabBar(rawProps: unknown) {
                     return;
                   }
 
-                  if (typeof descNav?.emit === "function") {
+                  if (typeof descNav?.emit === 'function') {
                     const event = descNav.emit({
-                      type: "tabPress",
+                      type: 'tabPress',
                       target: route.key,
                       canPreventDefault: true,
                     });
@@ -400,17 +402,17 @@ function FloatingGlassTabBar(rawProps: unknown) {
                 };
 
                 const onLongPress = () => {
-                  if (typeof nav?.emit === "function") {
-                    nav.emit({
-                      type: "tabLongPress",
+                  if (typeof navigation?.emit === 'function') {
+                    navigation.emit({
+                      type: 'tabLongPress',
                       target: route.key,
                     });
                     return;
                   }
 
-                  if (typeof descNav?.emit === "function") {
+                  if (typeof descNav?.emit === 'function') {
                     descNav.emit({
-                      type: "tabLongPress",
+                      type: 'tabLongPress',
                       target: route.key,
                     });
                   }
@@ -432,7 +434,7 @@ function FloatingGlassTabBar(rawProps: unknown) {
                       <Ionicons
                         name={isFocused ? iconDef.active : iconDef.inactive}
                         size={
-                          route.name === "videos"
+                          route.name === 'videos'
                             ? iconBaseSize + 1
                             : iconBaseSize
                         }
@@ -453,7 +455,7 @@ function FloatingGlassTabBar(rawProps: unknown) {
                         {
                           color: tintColor,
                           fontSize: tabLabelSize,
-                          fontWeight: isFocused ? "800" : "600",
+                          fontWeight: isFocused ? '800' : '600',
                         },
                       ]}
                     >
@@ -479,18 +481,14 @@ function TabsShell() {
         headerShown: false,
         tabBarHideOnKeyboard: true,
       }}
-      tabBar={
-        ((props: ExpoTabBarProps) => (
-          <FloatingGlassTabBar {...(props as Record<string, unknown>)} />
-        )) as unknown as NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>
-      }
+      tabBar={(props) => <FloatingGlassTabBar {...props} />}
     >
       <Tabs.Screen name="index" options={{ title: t.tabs.home }} />
       <Tabs.Screen
         name="videos"
         options={{
           title: t.tabs.videos,
-          tabBarBadge: isLive ? "" : undefined,
+          tabBarBadge: isLive ? '' : undefined,
         }}
       />
       <Tabs.Screen
@@ -507,9 +505,13 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <MersProvider>
-        <DynamicStatusBar />
-        <TabsShell />
-        <MersVideoPlayerModal />
+        <MersDialogProvider>
+          <DynamicStatusBar />
+          <TabSwipeWrapper>
+            <TabsShell />
+          </TabSwipeWrapper>
+          <MersVideoPlayerModal />
+        </MersDialogProvider>
       </MersProvider>
     </SafeAreaProvider>
   );
@@ -517,20 +519,20 @@ export default function RootLayout() {
 
 const styles = StyleSheet.create({
   floatingAnchor: {
-    position: "absolute",
+    position: 'absolute',
     left: 10,
     right: 10,
   },
   floatingShadowWrap: {
-    width: "100%",
+    width: '100%',
   },
   floatingGlassClip: {
     flex: 1,
-    overflow: "hidden",
+    overflow: 'hidden',
     borderWidth: 1,
   },
   topHairline: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
     left: 26,
     right: 26,
@@ -542,34 +544,34 @@ const styles = StyleSheet.create({
   },
   tabsInner: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    position: "relative",
+    flexDirection: 'row',
+    alignItems: 'center',
+    position: 'relative',
   },
   slidingIndicator: {
-    position: "absolute",
+    position: 'absolute',
     top: 0,
     left: 0,
     zIndex: 0,
     borderWidth: 1,
-    overflow: "hidden",
+    overflow: 'hidden',
   },
   tabPressable: {
     flex: 1,
-    height: "100%",
+    height: '100%',
     zIndex: 1,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 1,
     paddingHorizontal: 2,
   },
   iconWrap: {
-    position: "relative",
-    alignItems: "center",
-    justifyContent: "center",
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   liveDotPos: {
-    position: "absolute",
+    position: 'absolute',
     top: -3,
     right: -8,
   },

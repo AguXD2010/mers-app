@@ -17,6 +17,7 @@
     },
     "android": {
       "package": "com.adminmers.mersapp",
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#111112",
         "foregroundImage": "./assets/images/mers-logo.png"

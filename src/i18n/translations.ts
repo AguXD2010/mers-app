@@ -10,6 +10,14 @@ export const LANGUAGE_OPTIONS: { code: LanguageCode; label: string; short: strin
   { code: 'fr', label: 'Français', short: 'FR' },
 ];
 
+export type FontSizeLabelKey =
+  | 'small'
+  | 'normal'
+  | 'large'
+  | 'xlarge'
+  | 'xxlarge'
+  | 'hyper';
+
 export interface TranslationPack {
   tabs: {
     home: string;
@@ -21,6 +29,7 @@ export interface TranslationPack {
     cancel: string;
     save: string;
     close: string;
+    ok: string;
     remove: string;
     share: string;
     open: string;
@@ -139,6 +148,9 @@ export interface TranslationPack {
     editProfile: string;
     switchAccount: string;
     appearanceTitle: string;
+    fontSizeTitle: string;
+    fontSizePreview: string;
+    fontSizeLabels: Record<FontSizeLabelKey, string>;
     pinnedTitle: string;
     favVideoLabel: string;
     favVideoEmpty: string;
@@ -184,6 +196,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       cancel: 'Cancelar',
       save: 'Guardar',
       close: 'Cerrar',
+      ok: 'Aceptar',
       remove: 'Quitar',
       share: 'Compartir',
       open: 'Abrir',
@@ -312,6 +325,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       editProfile: 'Editar perfil',
       switchAccount: 'Cambiar cuenta',
       appearanceTitle: 'Idioma y apariencia',
+      fontSizeTitle: 'Tamaño de letra',
+      fontSizePreview: 'Así se verá el texto en la aplicación.',
+      fontSizeLabels: {
+        small: 'Pequeña',
+        normal: 'Normal',
+        large: 'Grande',
+        xlarge: 'Muy grande',
+        xxlarge: 'Extra grande',
+        hyper: 'Hipergrande',
+      },
       pinnedTitle: 'Fijados en tu perfil',
       favVideoLabel: 'VIDEO FAVORITO',
       favVideoEmpty: 'Pulsa la estrella en cualquier video para fijarlo aquí.',
@@ -355,6 +378,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       cancel: 'Cancel',
       save: 'Save',
       close: 'Close',
+      ok: 'OK',
       remove: 'Remove',
       share: 'Share',
       open: 'Open',
@@ -483,6 +507,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       editProfile: 'Edit profile',
       switchAccount: 'Switch account',
       appearanceTitle: 'Language & appearance',
+      fontSizeTitle: 'Font size',
+      fontSizePreview: 'This is how text will look in the app.',
+      fontSizeLabels: {
+        small: 'Small',
+        normal: 'Normal',
+        large: 'Large',
+        xlarge: 'Very large',
+        xxlarge: 'Extra large',
+        hyper: 'Hyper',
+      },
       pinnedTitle: 'Pinned on your profile',
       favVideoLabel: 'FAVORITE VIDEO',
       favVideoEmpty: 'Tap the star on any video to pin it here.',
@@ -526,6 +560,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       cancel: 'Cancelar',
       save: 'Salvar',
       close: 'Fechar',
+      ok: 'Aceitar',
       remove: 'Remover',
       share: 'Compartilhar',
       open: 'Abrir',
@@ -654,6 +689,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       editProfile: 'Editar perfil',
       switchAccount: 'Trocar conta',
       appearanceTitle: 'Idioma e aparência',
+      fontSizeTitle: 'Tamanho da fonte',
+      fontSizePreview: 'Assim ficará o texto no aplicativo.',
+      fontSizeLabels: {
+        small: 'Pequena',
+        normal: 'Normal',
+        large: 'Grande',
+        xlarge: 'Muito grande',
+        xxlarge: 'Extra grande',
+        hyper: 'Hipergrande',
+      },
       pinnedTitle: 'Fixados no seu perfil',
       favVideoLabel: 'VÍDEO FAVORITO',
       favVideoEmpty: 'Toque na estrela em qualquer vídeo para fixá-lo aqui.',
@@ -697,6 +742,7 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       cancel: 'Annuler',
       save: 'Enregistrer',
       close: 'Fermer',
+      ok: 'OK',
       remove: 'Retirer',
       share: 'Partager',
       open: 'Ouvrir',
@@ -825,6 +871,16 @@ export const TRANSLATIONS: Record<LanguageCode, TranslationPack> = {
       editProfile: 'Modifier le profil',
       switchAccount: 'Changer de compte',
       appearanceTitle: 'Langue et apparence',
+      fontSizeTitle: 'Taille du texte',
+      fontSizePreview: 'Voici à quoi ressemblera le texte dans l’application.',
+      fontSizeLabels: {
+        small: 'Petite',
+        normal: 'Normale',
+        large: 'Grande',
+        xlarge: 'Très grande',
+        xxlarge: 'Extra grande',
+        hyper: 'Hypergrande',
+      },
       pinnedTitle: 'Épinglés sur votre profil',
       favVideoLabel: 'VIDÉO FAVORITE',
       favVideoEmpty: 'Appuyez sur l’étoile d’une vidéo pour l’épingler ici.',

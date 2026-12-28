@@ -15,6 +15,9 @@ export interface MersTheme {
   secondary: string;
   secondarySoft: string;
   accentGlow: string;
+  gold: string;
+  goldSoft: string;
+  goldBorder: string;
   heroGradient: readonly [string, string, string];
   verseGradient: readonly [string, string];
   profileGradient: readonly [string, string, string];
@@ -42,15 +45,18 @@ export const MERS_THEMES: Record<ThemeId, MersTheme> = {
     primaryText: '#0C0C0D',
     secondary: '#A1A1AA',
     secondarySoft: 'rgba(255, 255, 255, 0.08)',
-    accentGlow: 'rgba(255, 255, 255, 0.06)',
-    heroGradient: ['#202023', '#151517', '#0C0C0D'],
-    verseGradient: ['#1C1C1F', '#121214'],
-    profileGradient: ['#242428', '#171719', '#0E0E10'],
+    accentGlow: 'rgba(229, 193, 88, 0.14)',
+    gold: '#E5C158',
+    goldSoft: 'rgba(229, 193, 88, 0.18)',
+    goldBorder: 'rgba(229, 193, 88, 0.50)',
+    heroGradient: ['#232018', '#151517', '#0C0C0D'],
+    verseGradient: ['#201D15', '#121214'],
+    profileGradient: ['#292419', '#171719', '#0E0E10'],
     tabBarBg: '#101012',
     live: '#EF4444',
     liveSoft: 'rgba(239, 68, 68, 0.16)',
     offline: '#71717A',
-    swatches: ['#0C0C0D', '#52525B', '#F4F4F5'],
+    swatches: ['#0C0C0D', '#E5C158', '#F4F4F5'],
   },
   claro: {
     id: 'claro',
@@ -66,15 +72,18 @@ export const MERS_THEMES: Record<ThemeId, MersTheme> = {
     primaryText: '#FAFAFA',
     secondary: '#52525B',
     secondarySoft: 'rgba(24, 24, 27, 0.07)',
-    accentGlow: 'rgba(0, 0, 0, 0.04)',
-    heroGradient: ['#FFFFFF', '#F3F3F5', '#E8E8EB'],
-    verseGradient: ['#FFFFFF', '#EFEFF2'],
-    profileGradient: ['#F4F4F6', '#E8E8EC', '#DCDCE1'],
+    accentGlow: 'rgba(176, 132, 24, 0.11)',
+    gold: '#B08418',
+    goldSoft: 'rgba(176, 132, 24, 0.15)',
+    goldBorder: 'rgba(176, 132, 24, 0.42)',
+    heroGradient: ['#FFFFFF', '#F7F3E8', '#E8E8EB'],
+    verseGradient: ['#FFFFFF', '#F4EFE1'],
+    profileGradient: ['#F8F5EC', '#E8E8EC', '#DCDCE1'],
     tabBarBg: '#FFFFFF',
     live: '#DC2626',
     liveSoft: 'rgba(220, 38, 38, 0.12)',
     offline: '#71717A',
-    swatches: ['#FFFFFF', '#71717A', '#18181B'],
+    swatches: ['#FFFFFF', '#B08418', '#18181B'],
   },
 };
 
