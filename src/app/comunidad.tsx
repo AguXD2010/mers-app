@@ -49,11 +49,20 @@ import {
 import { isSupabaseConfigured } from "../services/supabaseClient";
 
 type Filter = "all" | CommunityCategory;
+type CountrySource = "ip" | "manual" | "locale";
+
 const CATEGORIES: CommunityCategory[] = [
   "peticion",
   "agradecimiento",
   "sanidad",
 ];
+
+function normalizeCountrySource(source: unknown): CountrySource {
+  if (source === "ip" || source === "manual" || source === "locale") {
+    return source;
+  }
+  return "locale";
+}
 
 export default function ComunidadScreen() {
   const insets = useSafeAreaInsets();
@@ -102,18 +111,19 @@ export default function ComunidadScreen() {
 
   const switchScale = Math.min(1.16, Math.max(1, uiScale));
   const [countryCode, setCountryCode] = useState("CL");
-  const [countrySource, setCountrySource] = useState<
-    "ip" | "manual" | "locale"
-  >("locale");
+  const [countrySource, setCountrySource] = useState<CountrySource>("locale");
   const [detectingIp, setDetectingIp] = useState(false);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
 
   const triggerIpDetect = async (force = false) => {
     setDetectingIp(true);
-    const res = await detectCountryByIp(force);
-    setCountryCode(res.code);
-    setCountrySource(res.source);
-    setDetectingIp(false);
+    try {
+      const res = await detectCountryByIp(force);
+      setCountryCode(res.code);
+      setCountrySource(normalizeCountrySource(res.source));
+    } finally {
+      setDetectingIp(false);
+    }
   };
 
   useEffect(() => {
