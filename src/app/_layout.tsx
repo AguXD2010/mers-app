@@ -32,6 +32,15 @@ type ExpoTabBarProps = Parameters<
   NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>
 >[0];
 
+type EmitableNavigation = {
+  emit?: (event: {
+    type: string;
+    target?: string;
+    canPreventDefault?: boolean;
+  }) => { defaultPrevented?: boolean } | undefined;
+  navigate?: (name: string, params?: unknown) => void;
+};
+
 const BAR_PAD = 5;
 
 const BIBLE_TAB_LABELS: Record<LanguageCode, string> = {
@@ -78,11 +87,10 @@ function DynamicStatusBar() {
   return <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />;
 }
 
-function FloatingGlassTabBar({
-  state,
-  descriptors,
-  navigation,
-}: ExpoTabBarProps) {
+function FloatingGlassTabBar(rawProps: unknown) {
+  const { state, descriptors, navigation } = rawProps as ExpoTabBarProps & {
+    navigation?: EmitableNavigation;
+  };
   const { theme, isLive, scFont, scSpace } = useMers();
   const insets = useSafeAreaInsets();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -333,7 +341,12 @@ function FloatingGlassTabBar({
               ) : null}
 
               {state.routes.map((route, index) => {
-                const descriptor = descriptors[route.key];
+                const descriptor = descriptors[route.key] as unknown as
+                  | {
+                      options?: ExpoTabBarProps["descriptors"][string]["options"];
+                      navigation?: EmitableNavigation;
+                    }
+                  | undefined;
                 const options = descriptor?.options;
                 const isFocused = state.index === index;
                 const label =
@@ -349,16 +362,19 @@ function FloatingGlassTabBar({
                 const showLiveDot = route.name === "videos" && isLive;
                 const targetPath = getTabPath(route.name);
 
+                const nav = navigation;
+                const descNav = descriptor?.navigation;
+
                 const onPress = () => {
-                  if (typeof navigation?.emit === "function") {
-                    const event = navigation.emit({
+                  if (typeof nav?.emit === "function") {
+                    const event = nav.emit({
                       type: "tabPress",
                       target: route.key,
                       canPreventDefault: true,
                     });
                     if (!isFocused && !event?.defaultPrevented) {
-                      if (typeof navigation.navigate === "function") {
-                        navigation.navigate(route.name, route.params);
+                      if (typeof nav.navigate === "function") {
+                        nav.navigate(route.name, route.params);
                       } else {
                         router.navigate(targetPath);
                       }
@@ -366,8 +382,8 @@ function FloatingGlassTabBar({
                     return;
                   }
 
-                  if (typeof descriptor?.navigation?.emit === "function") {
-                    const event = descriptor.navigation.emit({
+                  if (typeof descNav?.emit === "function") {
+                    const event = descNav.emit({
                       type: "tabPress",
                       target: route.key,
                       canPreventDefault: true,
@@ -384,16 +400,16 @@ function FloatingGlassTabBar({
                 };
 
                 const onLongPress = () => {
-                  if (typeof navigation?.emit === "function") {
-                    navigation.emit({
+                  if (typeof nav?.emit === "function") {
+                    nav.emit({
                       type: "tabLongPress",
                       target: route.key,
                     });
                     return;
                   }
 
-                  if (typeof descriptor?.navigation?.emit === "function") {
-                    descriptor.navigation.emit({
+                  if (typeof descNav?.emit === "function") {
+                    descNav.emit({
                       type: "tabLongPress",
                       target: route.key,
                     });
@@ -463,7 +479,11 @@ function TabsShell() {
         headerShown: false,
         tabBarHideOnKeyboard: true,
       }}
-      tabBar={(props) => <FloatingGlassTabBar {...props} />}
+      tabBar={
+        ((props: ExpoTabBarProps) => (
+          <FloatingGlassTabBar {...(props as Record<string, unknown>)} />
+        )) as unknown as NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>
+      }
     >
       <Tabs.Screen name="index" options={{ title: t.tabs.home }} />
       <Tabs.Screen

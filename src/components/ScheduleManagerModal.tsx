@@ -32,6 +32,10 @@ import {
   withAlpha,
 } from './MersMotion';
 
+type ScrollableRef = {
+  scrollTo?: (opts: { y: number; animated?: boolean }) => void;
+};
+
 const WEEKDAYS: WeekdayIndex[] = [0, 1, 2, 3, 4, 5, 6];
 const QUICK_TIMES = ['10:30', '11:00', '18:30', '19:00', '19:30', '20:00'];
 
@@ -228,7 +232,7 @@ export function ScheduleManagerModal({
   const c = COPY[language];
   const canManage = isModerator || isPastor;
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -331,7 +335,10 @@ export function ScheduleManagerModal({
     setHasStream(Boolean(item.streamTime));
     setStreamTime(item.streamTime ?? '');
     setNote(item.note ?? '');
-    scrollRef.current?.scrollTo({ y: 0, animated: true });
+    (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
+      y: 0,
+      animated: true,
+    });
   };
 
   const handleDelete = (item: WeeklyActivity) => {
@@ -639,7 +646,9 @@ export function ScheduleManagerModal({
 
               <ScalePressable
                 style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
-                onPress={handleSubmit}
+                onPress={() => {
+                  void handleSubmit();
+                }}
               >
                 <Ionicons
                   name={editingId ? 'save-outline' : 'add-circle-outline'}

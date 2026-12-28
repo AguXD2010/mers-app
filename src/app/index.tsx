@@ -283,6 +283,15 @@ export default function HomeScreen() {
     }
   };
 
+  const handleToggleBroadcastLike = async (broadcastId: string) => {
+    try {
+      const res = await Promise.resolve(toggleBroadcastLike(broadcastId));
+      requireAuthAlert(res);
+    } catch {
+      Alert.alert(t.common.openErrorTitle, t.common.openErrorMsg);
+    }
+  };
+
   const handleDeleteBroadcast = (broadcastId: string) => {
     Alert.alert(t.community.deleteTitle, t.community.deleteMsg, [
       { text: t.common.cancel, style: "cancel" },
@@ -290,26 +299,30 @@ export default function HomeScreen() {
         text: t.community.deleteBtn,
         style: "destructive",
         onPress: async () => {
-          const res = await deleteBroadcast(broadcastId);
-          if (!res.ok) {
-            if (res.requiresAuth) {
-              Alert.alert(
-                t.common.accountRequiredTitle,
-                t.common.accountRequiredMsg,
-                [
-                  { text: t.common.notNow, style: "cancel" },
-                  {
-                    text: t.common.goToProfile,
-                    onPress: () => router.push("/perfil"),
-                  },
-                ],
-              );
-            } else {
-              Alert.alert(
-                t.community.deleteTitle,
-                res.error ?? t.common.openErrorMsg,
-              );
+          try {
+            const res = await deleteBroadcast(broadcastId);
+            if (!res.ok) {
+              if (res.requiresAuth) {
+                Alert.alert(
+                  t.common.accountRequiredTitle,
+                  t.common.accountRequiredMsg,
+                  [
+                    { text: t.common.notNow, style: "cancel" },
+                    {
+                      text: t.common.goToProfile,
+                      onPress: () => router.push("/perfil"),
+                    },
+                  ],
+                );
+              } else {
+                Alert.alert(
+                  t.community.deleteTitle,
+                  res.error ?? t.common.openErrorMsg,
+                );
+              }
             }
+          } catch {
+            Alert.alert(t.community.deleteTitle, t.common.openErrorMsg);
           }
         },
       },
@@ -899,9 +912,7 @@ export default function HomeScreen() {
                   <View style={styles.inlineLikeWrap}>
                     <ReactionBurst
                       active={liked}
-                      onPress={() =>
-                        requireAuthAlert(toggleBroadcastLike(post.id))
-                      }
+                      onPress={() => handleToggleBroadcastLike(post.id)}
                       activeIcon="heart"
                       inactiveIcon="heart-outline"
                       activeColor={likeColor}

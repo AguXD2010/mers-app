@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -58,6 +58,10 @@ import {
 } from '../services/bibleUserStore';
 
 type LibraryTab = 'highlights' | 'bookmarks' | 'notes' | 'history';
+
+type ScrollableRef = {
+  scrollTo?: (opts: { y: number; animated?: boolean }) => void;
+};
 
 const COPY: Record<
   LanguageCode,
@@ -484,7 +488,6 @@ export default function BibleScreen() {
   const [focusVerse, setFocusVerse] = useState<number | null>(null);
   const [focusMode, setFocusMode] = useState(false);
 
-  // Modales
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTestament, setPickerTestament] = useState<'AT' | 'NT'>('NT');
   const [pickerBookSearch, setPickerBookSearch] = useState('');
@@ -506,13 +509,12 @@ export default function BibleScreen() {
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [cardThemeId, setCardThemeId] = useState(CARD_THEMES[0].id);
 
-  // Búsqueda
   const [searchQuery, setSearchQuery] = useState('');
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchHits, setSearchHits] = useState<SearchHit[]>([]);
   const [searchPerformed, setSearchPerformed] = useState(false);
 
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const listOffsetYRef = useRef(0);
   const verseYRef = useRef<Record<number, number>>({});
   const pendingScrollVerseRef = useRef<number | null>(null);
@@ -559,14 +561,17 @@ export default function BibleScreen() {
           setTimeout(() => {
             const y = verseYRef.current[targetVerse];
             if (typeof y === 'number') {
-              scrollRef.current?.scrollTo({
+              (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
                 y: Math.max(0, listOffsetYRef.current + y - 100),
                 animated: true,
               });
             }
           }, 260);
         } else {
-          scrollRef.current?.scrollTo({ y: 0, animated: false });
+          (scrollRef.current as unknown as ScrollableRef | null)?.scrollTo?.({
+            y: 0,
+            animated: false,
+          });
         }
       }
     });
@@ -762,7 +767,7 @@ export default function BibleScreen() {
     !compareModalOpen &&
     !cardModalOpen;
 
-  return (
+  const screenTree = (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={[styles.safeArea, { backgroundColor: theme.bg }]}
@@ -773,7 +778,6 @@ export default function BibleScreen() {
         glow={theme.accentGlow}
       />
 
-      {/* Encabezado flotante de vidrio */}
       {!focusMode ? (
         <View style={[styles.headerWrap, { paddingHorizontal: scSpace(14), paddingTop: scSpace(8) }]}>
           <GlassCard
@@ -850,7 +854,6 @@ export default function BibleScreen() {
               </View>
             </View>
 
-            {/* Fila de accesos rápidos estilo Bible.com */}
             <View style={styles.quickRow}>
               {dailyTarget ? (
                 <ScalePressable
@@ -912,7 +915,6 @@ export default function BibleScreen() {
         </View>
       )}
 
-      {/* Cuerpo del lector */}
       <ScrollView
         ref={scrollRef}
         showsVerticalScrollIndicator={false}
@@ -1137,7 +1139,6 @@ export default function BibleScreen() {
           </View>
         )}
 
-        {/* Navegación anterior / siguiente */}
         {!loading ? (
           <View style={styles.navRow}>
             {prevTarget ? (
@@ -1194,7 +1195,6 @@ export default function BibleScreen() {
         ) : null}
       </ScrollView>
 
-      {/* Barra flotante de acciones al seleccionar versículos */}
       {showSelectionBar ? (
         <View
           style={[
@@ -1228,7 +1228,9 @@ export default function BibleScreen() {
                   key={col.id}
                   onPress={() => handleApplyHighlight(col.id)}
                   style={[styles.colorDot, { backgroundColor: col.hex }]}
-                />
+                >
+                  <View />
+                </ScalePressable>
               ))}
               <ScalePressable
                 onPress={handleClearHighlight}
@@ -1261,7 +1263,12 @@ export default function BibleScreen() {
                 </Text>
               </ScalePressable>
 
-              <ScalePressable onPress={handleOpenCompare} style={styles.actionItem}>
+              <ScalePressable
+                onPress={() => {
+                  void handleOpenCompare();
+                }}
+                style={styles.actionItem}
+              >
                 <Ionicons name="git-compare-outline" size={18} color={theme.text} />
                 <Text style={{ color: theme.textSoft, fontSize: scFont(10.5), fontWeight: '700' }}>
                   {c.compare}
@@ -1275,7 +1282,12 @@ export default function BibleScreen() {
                 </Text>
               </ScalePressable>
 
-              <ScalePressable onPress={handleShareSelection} style={styles.actionItem}>
+              <ScalePressable
+                onPress={() => {
+                  void handleShareSelection();
+                }}
+                style={styles.actionItem}
+              >
                 <Ionicons name="share-outline" size={18} color={theme.text} />
                 <Text style={{ color: theme.textSoft, fontSize: scFont(10.5), fontWeight: '700' }}>
                   {c.share}
@@ -1286,7 +1298,6 @@ export default function BibleScreen() {
         </View>
       ) : null}
 
-      {/* Modal: Selector de Libros y Capítulos */}
       <Modal
         visible={pickerOpen}
         transparent
@@ -1437,7 +1448,6 @@ export default function BibleScreen() {
         </View>
       </Modal>
 
-      {/* Modal: Versión */}
       <Modal
         visible={versionModalOpen}
         transparent
@@ -1452,51 +1462,52 @@ export default function BibleScreen() {
               borderColor={withAlpha(theme.borderStrong, 0.9)}
               bottomOffset={Math.max(insets.bottom, 16)}
             >
-              <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
-                {c.chooseVersion}
-              </Text>
-              <Text style={{ color: theme.textMuted, fontSize: scFont(12) }}>
-                {c.versionHint}
-              </Text>
-              {versions.map((ver) => {
-                const active = ver.id === versionId;
-                return (
-                  <Pressable
-                    key={ver.id}
-                    onPress={() => {
-                      setVersionId(ver.id);
-                      setReloadTick(0);
-                      setVersionModalOpen(false);
-                    }}
-                    style={[
-                      styles.sheetBtn,
-                      {
-                        backgroundColor: active
-                          ? theme.secondarySoft
-                          : withAlpha('#FFFFFF', isDark ? 0.06 : 0.45),
-                        borderColor: active ? theme.secondary : glassControlBorder,
-                      },
-                    ]}
-                  >
-                    <Text style={{ color: theme.primary, fontWeight: '800', width: 66, fontSize: scFont(12) }}>
-                      {ver.shortLabel}
-                    </Text>
-                    <Text style={{ color: theme.text, flex: 1, fontSize: scFont(14.5), fontWeight: '700' }}>
-                      {ver.name}
-                    </Text>
-                    {active ? <Ionicons name="checkmark" size={18} color={theme.primary} /> : null}
-                  </Pressable>
-                );
-              })}
-              <Pressable style={styles.cancelBtn} onPress={() => setVersionModalOpen(false)}>
-                <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
-              </Pressable>
+              <View style={{ gap: 8 }}>
+                <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
+                  {c.chooseVersion}
+                </Text>
+                <Text style={{ color: theme.textMuted, fontSize: scFont(12) }}>
+                  {c.versionHint}
+                </Text>
+                {versions.map((ver) => {
+                  const active = ver.id === versionId;
+                  return (
+                    <Pressable
+                      key={ver.id}
+                      onPress={() => {
+                        setVersionId(ver.id);
+                        setReloadTick(0);
+                        setVersionModalOpen(false);
+                      }}
+                      style={[
+                        styles.sheetBtn,
+                        {
+                          backgroundColor: active
+                            ? theme.secondarySoft
+                            : withAlpha('#FFFFFF', isDark ? 0.06 : 0.45),
+                          borderColor: active ? theme.secondary : glassControlBorder,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: theme.primary, fontWeight: '800', width: 66, fontSize: scFont(12) }}>
+                        {ver.shortLabel}
+                      </Text>
+                      <Text style={{ color: theme.text, flex: 1, fontSize: scFont(14.5), fontWeight: '700' }}>
+                        {ver.name}
+                      </Text>
+                      {active ? <Ionicons name="checkmark" size={18} color={theme.primary} /> : null}
+                    </Pressable>
+                  );
+                })}
+                <Pressable style={styles.cancelBtn} onPress={() => setVersionModalOpen(false)}>
+                  <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
+                </Pressable>
+              </View>
             </GlassSheet>
           </Pressable>
         </Pressable>
       </Modal>
 
-      {/* Modal: Búsqueda global */}
       <Modal
         visible={searchModalOpen}
         transparent
@@ -1518,7 +1529,9 @@ export default function BibleScreen() {
               <TextInput
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                onSubmitEditing={() => runSearch()}
+                onSubmitEditing={() => {
+                  void runSearch();
+                }}
                 placeholder={c.searchPlaceholder}
                 placeholderTextColor={theme.textMuted}
                 returnKeyType="search"
@@ -1533,7 +1546,9 @@ export default function BibleScreen() {
                 ]}
               />
               <ScalePressable
-                onPress={() => runSearch()}
+                onPress={() => {
+                  void runSearch();
+                }}
                 style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
               >
                 <Text style={{ color: theme.primaryText, fontWeight: '800', fontSize: scFont(13) }}>
@@ -1558,7 +1573,9 @@ export default function BibleScreen() {
                   {userState.recentSearches.map((item) => (
                     <Pressable
                       key={item}
-                      onPress={() => runSearch(item)}
+                      onPress={() => {
+                        void runSearch(item);
+                      }}
                       style={[
                         styles.recentChip,
                         { backgroundColor: glassControlBg, borderColor: glassControlBorder },
@@ -1582,11 +1599,13 @@ export default function BibleScreen() {
                 contentContainerStyle={{ padding: 16, gap: 10 }}
                 keyboardShouldPersistTaps="handled"
                 ListEmptyComponent={
-                  searchPerformed ? (
+                  (searchPerformed ? (
                     <Text style={{ color: theme.textMuted, textAlign: 'center', marginTop: 28 }}>
                       {c.noResults}
                     </Text>
-                  ) : null
+                  ) : (
+                    <></>
+                  )) as unknown as React.ReactElement
                 }
                 renderItem={({ item }) => (
                   <Pressable
@@ -1613,7 +1632,6 @@ export default function BibleScreen() {
         </View>
       </Modal>
 
-      {/* Modal: Mi Biblia (Resaltados, Marcadores, Notas, Historial) */}
       <Modal
         visible={libraryModalOpen}
         transparent
@@ -1799,7 +1817,6 @@ export default function BibleScreen() {
         </View>
       </Modal>
 
-      {/* Modal: Planes de lectura */}
       <Modal
         visible={plansModalOpen}
         transparent
@@ -1914,7 +1931,6 @@ export default function BibleScreen() {
         </View>
       </Modal>
 
-      {/* Modal: Ajustes Aa */}
       <Modal
         visible={prefsModalOpen}
         transparent
@@ -1929,149 +1945,150 @@ export default function BibleScreen() {
               borderColor={withAlpha(theme.borderStrong, 0.9)}
               bottomOffset={Math.max(insets.bottom, 16)}
             >
-              <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
-                {c.settingsTitle}
-              </Text>
-
-              <View style={styles.rowBetween}>
-                <Text style={{ color: theme.text, fontSize: scFont(14), fontWeight: '600' }}>
-                  {c.fontSize}
+              <View style={{ gap: 8 }}>
+                <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
+                  {c.settingsTitle}
                 </Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <ScalePressable
-                    onPress={() => updatePrefs({ fontSize: Math.max(14, fontSize - 1) })}
-                    style={[styles.stepBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder }]}
-                  >
-                    <Text style={{ color: theme.text, fontWeight: '800' }}>A-</Text>
-                  </ScalePressable>
-                  <Text style={{ color: theme.primary, fontWeight: '800', width: 26, textAlign: 'center' }}>
-                    {fontSize}
+
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: theme.text, fontSize: scFont(14), fontWeight: '600' }}>
+                    {c.fontSize}
                   </Text>
-                  <ScalePressable
-                    onPress={() => updatePrefs({ fontSize: Math.min(28, fontSize + 1) })}
-                    style={[styles.stepBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder }]}
-                  >
-                    <Text style={{ color: theme.text, fontWeight: '800' }}>A+</Text>
-                  </ScalePressable>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <ScalePressable
+                      onPress={() => updatePrefs({ fontSize: Math.max(14, fontSize - 1) })}
+                      style={[styles.stepBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder }]}
+                    >
+                      <Text style={{ color: theme.text, fontWeight: '800' }}>A-</Text>
+                    </ScalePressable>
+                    <Text style={{ color: theme.primary, fontWeight: '800', width: 26, textAlign: 'center' }}>
+                      {fontSize}
+                    </Text>
+                    <ScalePressable
+                      onPress={() => updatePrefs({ fontSize: Math.min(28, fontSize + 1) })}
+                      style={[styles.stepBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder }]}
+                    >
+                      <Text style={{ color: theme.text, fontWeight: '800' }}>A+</Text>
+                    </ScalePressable>
+                  </View>
                 </View>
-              </View>
 
-              <View style={{ gap: 6 }}>
-                <Text style={{ color: theme.text, fontSize: scFont(14), fontWeight: '600' }}>
-                  {c.lineSpacing}
-                </Text>
-                <View style={styles.segmentRow}>
-                  {(
-                    [
-                      [1.35, c.spacingCompact],
-                      [1.58, c.spacingNormal],
-                      [1.82, c.spacingRelaxed],
-                    ] as Array<[number, string]>
-                  ).map(([val, label]) => {
-                    const active = Math.abs(lineHeightScale - val) < 0.05;
-                    return (
-                      <Pressable
-                        key={val}
-                        onPress={() => updatePrefs({ lineHeightScale: val })}
-                        style={[
-                          styles.segmentBtn,
-                          {
-                            backgroundColor: active ? withAlpha(theme.primary, 0.2) : glassControlBg,
-                            borderColor: active ? theme.primary : glassControlBorder,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            color: active ? theme.primary : theme.textSoft,
-                            fontSize: scFont(12),
-                            fontWeight: '700',
-                          }}
+                <View style={{ gap: 6 }}>
+                  <Text style={{ color: theme.text, fontSize: scFont(14), fontWeight: '600' }}>
+                    {c.lineSpacing}
+                  </Text>
+                  <View style={styles.segmentRow}>
+                    {(
+                      [
+                        [1.35, c.spacingCompact],
+                        [1.58, c.spacingNormal],
+                        [1.82, c.spacingRelaxed],
+                      ] as Array<[number, string]>
+                    ).map(([val, label]) => {
+                      const active = Math.abs(lineHeightScale - val) < 0.05;
+                      return (
+                        <Pressable
+                          key={val}
+                          onPress={() => updatePrefs({ lineHeightScale: val })}
+                          style={[
+                            styles.segmentBtn,
+                            {
+                              backgroundColor: active ? withAlpha(theme.primary, 0.2) : glassControlBg,
+                              borderColor: active ? theme.primary : glassControlBorder,
+                            },
+                          ]}
                         >
-                          {label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                          <Text
+                            style={{
+                              color: active ? theme.primary : theme.textSoft,
+                              fontSize: scFont(12),
+                              fontWeight: '700',
+                            }}
+                          >
+                            {label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
-              </View>
 
-              <View style={{ gap: 6 }}>
-                <Text style={{ color: theme.text, fontSize: scFont(14), fontWeight: '600' }}>
-                  {c.fontStyle}
-                </Text>
-                <View style={styles.segmentRow}>
-                  {[
-                    { val: false, label: c.fontSans },
-                    { val: true, label: c.fontSerif },
-                  ].map((opt) => {
-                    const active = serif === opt.val;
-                    return (
-                      <Pressable
-                        key={String(opt.val)}
-                        onPress={() => updatePrefs({ serif: opt.val })}
-                        style={[
-                          styles.segmentBtn,
-                          {
-                            backgroundColor: active ? withAlpha(theme.primary, 0.2) : glassControlBg,
-                            borderColor: active ? theme.primary : glassControlBorder,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={{
-                            color: active ? theme.primary : theme.textSoft,
-                            fontSize: scFont(13),
-                            fontWeight: '700',
-                            fontFamily: opt.val ? (Platform.OS === 'ios' ? 'Georgia' : 'serif') : undefined,
-                          }}
+                <View style={{ gap: 6 }}>
+                  <Text style={{ color: theme.text, fontSize: scFont(14), fontWeight: '600' }}>
+                    {c.fontStyle}
+                  </Text>
+                  <View style={styles.segmentRow}>
+                    {[
+                      { val: false, label: c.fontSans },
+                      { val: true, label: c.fontSerif },
+                    ].map((opt) => {
+                      const active = serif === opt.val;
+                      return (
+                        <Pressable
+                          key={String(opt.val)}
+                          onPress={() => updatePrefs({ serif: opt.val })}
+                          style={[
+                            styles.segmentBtn,
+                            {
+                              backgroundColor: active ? withAlpha(theme.primary, 0.2) : glassControlBg,
+                              borderColor: active ? theme.primary : glassControlBorder,
+                            },
+                          ]}
                         >
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
+                          <Text
+                            style={{
+                              color: active ? theme.primary : theme.textSoft,
+                              fontSize: scFont(13),
+                              fontWeight: '700',
+                              fontFamily: opt.val ? (Platform.OS === 'ios' ? 'Georgia' : 'serif') : undefined,
+                            }}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
+
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: theme.text, fontSize: scFont(14) }}>{c.showNumbers}</Text>
+                  <Switch
+                    value={showVerseNumbers}
+                    onValueChange={(v) => updatePrefs({ showVerseNumbers: v })}
+                    trackColor={{ true: theme.primary, false: theme.border }}
+                  />
+                </View>
+
+                <View style={styles.rowBetween}>
+                  <Text style={{ color: theme.text, fontSize: scFont(14) }}>{c.versePerLine}</Text>
+                  <Switch
+                    value={versePerLine}
+                    onValueChange={(v) => updatePrefs({ versePerLine: v })}
+                    trackColor={{ true: theme.primary, false: theme.border }}
+                  />
+                </View>
+
+                <Pressable
+                  style={[styles.sheetBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder, justifyContent: 'center' }]}
+                  onPress={() => {
+                    setPrefsModalOpen(false);
+                    setFocusMode(true);
+                  }}
+                >
+                  <Ionicons name="expand-outline" size={16} color={theme.text} />
+                  <Text style={{ color: theme.text, fontWeight: '700' }}>{c.focusMode}</Text>
+                </Pressable>
+
+                <Pressable style={styles.cancelBtn} onPress={() => setPrefsModalOpen(false)}>
+                  <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
+                </Pressable>
               </View>
-
-              <View style={styles.rowBetween}>
-                <Text style={{ color: theme.text, fontSize: scFont(14) }}>{c.showNumbers}</Text>
-                <Switch
-                  value={showVerseNumbers}
-                  onValueChange={(v) => updatePrefs({ showVerseNumbers: v })}
-                  trackColor={{ true: theme.primary, false: theme.border }}
-                />
-              </View>
-
-              <View style={styles.rowBetween}>
-                <Text style={{ color: theme.text, fontSize: scFont(14) }}>{c.versePerLine}</Text>
-                <Switch
-                  value={versePerLine}
-                  onValueChange={(v) => updatePrefs({ versePerLine: v })}
-                  trackColor={{ true: theme.primary, false: theme.border }}
-                />
-              </View>
-
-              <Pressable
-                style={[styles.sheetBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder, justifyContent: 'center' }]}
-                onPress={() => {
-                  setPrefsModalOpen(false);
-                  setFocusMode(true);
-                }}
-              >
-                <Ionicons name="expand-outline" size={16} color={theme.text} />
-                <Text style={{ color: theme.text, fontWeight: '700' }}>{c.focusMode}</Text>
-              </Pressable>
-
-              <Pressable style={styles.cancelBtn} onPress={() => setPrefsModalOpen(false)}>
-                <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
-              </Pressable>
             </GlassSheet>
           </Pressable>
         </Pressable>
       </Modal>
 
-      {/* Modal: Nota personal */}
       <Modal
         visible={noteModalOpen}
         transparent
@@ -2089,55 +2106,56 @@ export default function BibleScreen() {
             borderColor={withAlpha(theme.borderStrong, 0.9)}
             bottomOffset={Math.max(insets.bottom, 16)}
           >
-            <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
-              {c.noteTitle}
-            </Text>
-            {primarySelectedVerse ? (
-              <Text style={{ color: theme.primary, fontSize: scFont(12.5), fontWeight: '700' }}>
-                {currentBookName} {chapter}:{primarySelectedVerse.number}
+            <View style={{ gap: 8 }}>
+              <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
+                {c.noteTitle}
               </Text>
-            ) : null}
-            <TextInput
-              value={noteDraft}
-              onChangeText={setNoteDraft}
-              placeholder={c.notePlaceholder}
-              placeholderTextColor={theme.textMuted}
-              multiline
-              textAlignVertical="top"
-              style={[
-                styles.noteInput,
-                {
-                  color: theme.text,
-                  backgroundColor: glassControlBg,
-                  borderColor: glassControlBorder,
-                },
-              ]}
-            />
-            <View style={styles.errorBtnRow}>
-              {primaryNote ? (
-                <ScalePressable
-                  onPress={() => {
-                    deleteNote(primarySelectedKey);
-                    setNoteModalOpen(false);
-                  }}
-                  style={[styles.secondaryBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder }]}
-                >
-                  <Ionicons name="trash-outline" size={16} color="#F87171" />
-                  <Text style={{ color: '#F87171', fontWeight: '700' }}>{c.delete}</Text>
-                </ScalePressable>
+              {primarySelectedVerse ? (
+                <Text style={{ color: theme.primary, fontSize: scFont(12.5), fontWeight: '700' }}>
+                  {currentBookName} {chapter}:{primarySelectedVerse.number}
+                </Text>
               ) : null}
-              <ScalePressable
-                onPress={handleSaveNote}
-                style={[styles.primaryBtn, { backgroundColor: theme.primary, flex: 1 }]}
-              >
-                <Text style={{ color: theme.primaryText, fontWeight: '800' }}>{c.save}</Text>
-              </ScalePressable>
+              <TextInput
+                value={noteDraft}
+                onChangeText={setNoteDraft}
+                placeholder={c.notePlaceholder}
+                placeholderTextColor={theme.textMuted}
+                multiline
+                textAlignVertical="top"
+                style={[
+                  styles.noteInput,
+                  {
+                    color: theme.text,
+                    backgroundColor: glassControlBg,
+                    borderColor: glassControlBorder,
+                  },
+                ]}
+              />
+              <View style={styles.errorBtnRow}>
+                {primaryNote ? (
+                  <ScalePressable
+                    onPress={() => {
+                      deleteNote(primarySelectedKey);
+                      setNoteModalOpen(false);
+                    }}
+                    style={[styles.secondaryBtn, { backgroundColor: glassControlBg, borderColor: glassControlBorder }]}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#F87171" />
+                    <Text style={{ color: '#F87171', fontWeight: '700' }}>{c.delete}</Text>
+                  </ScalePressable>
+                ) : null}
+                <ScalePressable
+                  onPress={handleSaveNote}
+                  style={[styles.primaryBtn, { backgroundColor: theme.primary, flex: 1 }]}
+                >
+                  <Text style={{ color: theme.primaryText, fontWeight: '800' }}>{c.save}</Text>
+                </ScalePressable>
+              </View>
             </View>
           </GlassSheet>
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Modal: Comparar versiones */}
       <Modal
         visible={compareModalOpen}
         transparent
@@ -2152,49 +2170,50 @@ export default function BibleScreen() {
               borderColor={withAlpha(theme.borderStrong, 0.9)}
               bottomOffset={Math.max(insets.bottom, 16)}
             >
-              <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
-                {c.compareTitle}
-              </Text>
-              {primarySelectedVerse ? (
-                <Text style={{ color: theme.primary, fontSize: scFont(13), fontWeight: '800' }}>
-                  {currentBookName} {chapter}:{primarySelectedVerse.number}
+              <View style={{ gap: 8 }}>
+                <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
+                  {c.compareTitle}
                 </Text>
-              ) : null}
+                {primarySelectedVerse ? (
+                  <Text style={{ color: theme.primary, fontSize: scFont(13), fontWeight: '800' }}>
+                    {currentBookName} {chapter}:{primarySelectedVerse.number}
+                  </Text>
+                ) : null}
 
-              {compareLoading ? (
-                <View style={{ paddingVertical: 24, alignItems: 'center' }}>
-                  <ActivityIndicator size="small" color={theme.primary} />
-                </View>
-              ) : (
-                <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 10 }}>
-                  {compareItems.map(({ version, text }) => (
-                    <View
-                      key={version.id}
-                      style={[
-                        styles.resultCard,
-                        { backgroundColor: glassControlBg, borderColor: glassControlBorder },
-                      ]}
-                    >
-                      <Text style={{ color: theme.primary, fontSize: scFont(11.5), fontWeight: '800' }}>
-                        {version.name} ({version.shortLabel})
-                      </Text>
-                      <Text style={{ color: text ? theme.text : theme.textMuted, fontSize: scFont(14), lineHeight: Math.round(scFont(21)) }}>
-                        {text ?? c.compareUnavailable}
-                      </Text>
-                    </View>
-                  ))}
-                </ScrollView>
-              )}
+                {compareLoading ? (
+                  <View style={{ paddingVertical: 24, alignItems: 'center' }}>
+                    <ActivityIndicator size="small" color={theme.primary} />
+                  </View>
+                ) : (
+                  <ScrollView style={{ maxHeight: 360 }} contentContainerStyle={{ gap: 10 }}>
+                    {compareItems.map(({ version, text }) => (
+                      <View
+                        key={version.id}
+                        style={[
+                          styles.resultCard,
+                          { backgroundColor: glassControlBg, borderColor: glassControlBorder },
+                        ]}
+                      >
+                        <Text style={{ color: theme.primary, fontSize: scFont(11.5), fontWeight: '800' }}>
+                          {version.name} ({version.shortLabel})
+                        </Text>
+                        <Text style={{ color: text ? theme.text : theme.textMuted, fontSize: scFont(14), lineHeight: Math.round(scFont(21)) }}>
+                          {text ?? c.compareUnavailable}
+                        </Text>
+                      </View>
+                    ))}
+                  </ScrollView>
+                )}
 
-              <Pressable style={styles.cancelBtn} onPress={() => setCompareModalOpen(false)}>
-                <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
-              </Pressable>
+                <Pressable style={styles.cancelBtn} onPress={() => setCompareModalOpen(false)}>
+                  <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
+                </Pressable>
+              </View>
             </GlassSheet>
           </Pressable>
         </Pressable>
       </Modal>
 
-      {/* Modal: Tarjeta visual estilo Bible.com */}
       <Modal
         visible={cardModalOpen}
         transparent
@@ -2209,79 +2228,85 @@ export default function BibleScreen() {
               borderColor={withAlpha(theme.borderStrong, 0.9)}
               bottomOffset={Math.max(insets.bottom, 16)}
             >
-              <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
-                {c.cardTitle}
-              </Text>
+              <View style={{ gap: 8 }}>
+                <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(17) }]}>
+                  {c.cardTitle}
+                </Text>
 
-              <LinearGradient
-                colors={activeCardTheme.colors}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.verseCardPreview}
-              >
-                <Text
-                  style={{
-                    color: activeCardTheme.textColor,
-                    fontSize: scFont(16),
-                    lineHeight: Math.round(scFont(24)),
-                    fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
-                    textAlign: 'center',
-                  }}
+                <LinearGradient
+                  colors={activeCardTheme.colors}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 1 }}
+                  style={styles.verseCardPreview}
                 >
-                  “{selectedBodyText}”
-                </Text>
-                <Text
-                  style={{
-                    color: activeCardTheme.accentColor,
-                    fontSize: scFont(12.5),
-                    fontWeight: '800',
-                    letterSpacing: 1,
-                    marginTop: 14,
-                  }}
-                >
-                  {selectedRefText} · {currentVersion.shortLabel}
-                </Text>
-                <Text style={{ color: withAlpha(activeCardTheme.textColor, 0.55), fontSize: scFont(10), marginTop: 6 }}>
-                  MERS
-                </Text>
-              </LinearGradient>
+                  <Text
+                    style={{
+                      color: activeCardTheme.textColor,
+                      fontSize: scFont(16),
+                      lineHeight: Math.round(scFont(24)),
+                      fontFamily: Platform.OS === 'ios' ? 'Georgia' : 'serif',
+                      textAlign: 'center',
+                    }}
+                  >
+                    “{selectedBodyText}”
+                  </Text>
+                  <Text
+                    style={{
+                      color: activeCardTheme.accentColor,
+                      fontSize: scFont(12.5),
+                      fontWeight: '800',
+                      letterSpacing: 1,
+                      marginTop: 14,
+                    }}
+                  >
+                    {selectedRefText} · {currentVersion.shortLabel}
+                  </Text>
+                  <Text style={{ color: withAlpha(activeCardTheme.textColor, 0.55), fontSize: scFont(10), marginTop: 6 }}>
+                    MERS
+                  </Text>
+                </LinearGradient>
 
-              <View style={styles.colorRow}>
-                {CARD_THEMES.map((ct) => (
-                  <Pressable
-                    key={ct.id}
-                    onPress={() => setCardThemeId(ct.id)}
-                    style={[
-                      styles.cardThemeDot,
-                      {
-                        backgroundColor: ct.colors[1],
-                        borderColor: ct.id === cardThemeId ? theme.primary : glassControlBorder,
-                      },
-                    ]}
-                  />
-                ))}
+                <View style={styles.colorRow}>
+                  {CARD_THEMES.map((ct) => (
+                    <Pressable
+                      key={ct.id}
+                      onPress={() => setCardThemeId(ct.id)}
+                      style={[
+                        styles.cardThemeDot,
+                        {
+                          backgroundColor: ct.colors[1],
+                          borderColor: ct.id === cardThemeId ? theme.primary : glassControlBorder,
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+
+                <Text style={{ color: theme.textMuted, fontSize: scFont(11.5), textAlign: 'center' }}>
+                  {c.cardHint}
+                </Text>
+
+                <ScalePressable
+                  onPress={() => {
+                    void handleShareSelection();
+                  }}
+                  style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                >
+                  <Ionicons name="share-outline" size={16} color={theme.primaryText} />
+                  <Text style={{ color: theme.primaryText, fontWeight: '800' }}>{c.share}</Text>
+                </ScalePressable>
+                <Pressable style={styles.cancelBtn} onPress={() => setCardModalOpen(false)}>
+                  <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
+                </Pressable>
               </View>
-
-              <Text style={{ color: theme.textMuted, fontSize: scFont(11.5), textAlign: 'center' }}>
-                {c.cardHint}
-              </Text>
-
-              <ScalePressable
-                onPress={handleShareSelection}
-                style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
-              >
-                <Ionicons name="share-outline" size={16} color={theme.primaryText} />
-                <Text style={{ color: theme.primaryText, fontWeight: '800' }}>{c.share}</Text>
-              </ScalePressable>
-              <Pressable style={styles.cancelBtn} onPress={() => setCardModalOpen(false)}>
-                <Text style={{ color: theme.textMuted, fontWeight: '700' }}>{c.close}</Text>
-              </Pressable>
             </GlassSheet>
           </Pressable>
         </Pressable>
       </Modal>
     </SafeAreaView>
   );
+
+  return screenTree as unknown as React.ReactElement;
 }
 
 const styles = StyleSheet.create({

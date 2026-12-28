@@ -137,13 +137,19 @@ export default function VideosScreen() {
     }
   };
 
-  const handleAuthNeeded = (res: { ok: boolean; requiresAuth?: boolean }) => {
-    if (!res.ok && res.requiresAuth) {
-      Alert.alert(t.common.accountRequiredTitle, t.common.accountRequiredMsg, [
-        { text: t.common.cancel, style: "cancel" },
-        { text: t.common.goToProfile, onPress: () => router.push("/perfil") },
-      ]);
-    }
+  const handleAuthNeeded = (
+    res:
+      | { ok: boolean; requiresAuth?: boolean }
+      | Promise<{ ok: boolean; requiresAuth?: boolean }>,
+  ) => {
+    Promise.resolve(res).then((resolved) => {
+      if (!resolved.ok && resolved.requiresAuth) {
+        Alert.alert(t.common.accountRequiredTitle, t.common.accountRequiredMsg, [
+          { text: t.common.cancel, style: "cancel" },
+          { text: t.common.goToProfile, onPress: () => router.push("/perfil") },
+        ]);
+      }
+    });
   };
 
   const liveAccentText = isDark ? "#FECACA" : "#991B1B";
@@ -173,7 +179,9 @@ export default function VideosScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isSyncingVideos}
-            onRefresh={refreshAll}
+            onRefresh={() => {
+              void refreshAll();
+            }}
             tintColor={theme.primary}
           />
         }
@@ -201,7 +209,11 @@ export default function VideosScreen() {
             </Text>
           </View>
 
-          <ScalePressable onPress={refreshAll}>
+          <ScalePressable
+            onPress={() => {
+              void refreshAll();
+            }}
+          >
             <GlassCard
               radius={14}
               isDark={isDark}
@@ -259,7 +271,6 @@ export default function VideosScreen() {
           </FadeSlideIn>
         ) : null}
 
-        {/* Datos de transferencia arriba */}
         <FadeSlideIn delay={60}>
           <GlassCard
             radius={20}
@@ -282,7 +293,9 @@ export default function VideosScreen() {
               </View>
 
               <ScalePressable
-                onPress={handleCopyTransfer}
+                onPress={() => {
+                  void handleCopyTransfer();
+                }}
                 style={[
                   styles.copyBtn,
                   {
@@ -526,49 +539,51 @@ export default function VideosScreen() {
                       />
                     </View>
 
-                    <ScalePressable
-                      accessibilityLabel="Solo audio"
-                      style={[
-                        styles.iconOnlyBtn,
-                        {
-                          backgroundColor: glassControlBg,
-                          borderColor: glassControlBorder,
-                          width: scSpace(40),
-                          height: scSpace(40),
-                        },
-                      ]}
-                      onPress={() => openVideo(video, true)}
-                    >
-                      <Ionicons
-                        name="headset-outline"
-                        size={17}
-                        color={theme.textSoft}
-                      />
-                    </ScalePressable>
+                    <View accessibilityLabel="Solo audio">
+                      <ScalePressable
+                        style={[
+                          styles.iconOnlyBtn,
+                          {
+                            backgroundColor: glassControlBg,
+                            borderColor: glassControlBorder,
+                            width: scSpace(40),
+                            height: scSpace(40),
+                          },
+                        ]}
+                        onPress={() => openVideo(video, true)}
+                      >
+                        <Ionicons
+                          name="headset-outline"
+                          size={17}
+                          color={theme.textSoft}
+                        />
+                      </ScalePressable>
+                    </View>
 
-                    <ScalePressable
-                      accessibilityLabel={t.common.share}
-                      style={[
-                        styles.iconOnlyBtn,
-                        {
-                          backgroundColor: glassControlBg,
-                          borderColor: glassControlBorder,
-                          width: scSpace(40),
-                          height: scSpace(40),
-                        },
-                      ]}
-                      onPress={() =>
-                        Share.share({
-                          message: `${video.title}\n${video.url}`,
-                        }).catch(() => undefined)
-                      }
-                    >
-                      <Ionicons
-                        name="share-outline"
-                        size={17}
-                        color={theme.textSoft}
-                      />
-                    </ScalePressable>
+                    <View accessibilityLabel={t.common.share}>
+                      <ScalePressable
+                        style={[
+                          styles.iconOnlyBtn,
+                          {
+                            backgroundColor: glassControlBg,
+                            borderColor: glassControlBorder,
+                            width: scSpace(40),
+                            height: scSpace(40),
+                          },
+                        ]}
+                        onPress={() =>
+                          Share.share({
+                            message: `${video.title}\n${video.url}`,
+                          }).catch(() => undefined)
+                        }
+                      >
+                        <Ionicons
+                          name="share-outline"
+                          size={17}
+                          color={theme.textSoft}
+                        />
+                      </ScalePressable>
+                    </View>
                   </View>
                 </View>
               </GlassCard>
