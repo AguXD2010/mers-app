@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BlurView } from 'expo-blur';
 import { syncBroadcastPushToken } from "../services/pushTokenService";
 import * as ImagePicker from 'expo-image-picker';
@@ -22,6 +23,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CustomThemePicker } from '../components/CustomThemePicker';
 import {
   BrandAvatar,
   FadeSlideIn,
@@ -53,7 +55,20 @@ type ProfileTab = 'videos' | 'versiculos' | 'mensajes';
 type AuthMode = 'login' | 'register';
 type ModTab = 'reportados' | 'publicos';
 
-const ACCENT_OPTIONS = ['#F4F4F5', '#D4D4D8', '#A1A1AA', '#71717A', '#52525B', '#27272A'];
+const CUSTOM_THEME_STORAGE_KEY = '@mers_custom_theme_v1';
+
+const ACCENT_OPTIONS = [
+  '#F4F4F5',
+  '#D4D4D8',
+  '#A1A1AA',
+  '#71717A',
+  '#52525B',
+  '#27272A',
+  '#D4AF37',
+  '#3B82F6',
+  '#10B981',
+  '#EF4444',
+];
 
 function resolveGrayscaleAccent(color: string, fallback: string): string {
   const clean = color.trim().toLowerCase();
@@ -498,6 +513,67 @@ export default function PerfilScreen() {
     savePastorMeta,
   } = useMers();
 
+  const [customTheme, setCustomTheme] = useState<{
+    enabled: boolean;
+    base: string;
+    secondary: string;
+  }>({
+    enabled: false,
+    base: '#0B0E14',
+    secondary: '#D4AF37',
+  });
+  const [customPickerOpen, setCustomPickerOpen] = useState(false);
+
+  useEffect(() => {
+    AsyncStorage.getItem(CUSTOM_THEME_STORAGE_KEY)
+      .then((raw) => {
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as {
+          enabled?: boolean;
+          base?: string;
+          secondary?: string;
+        };
+        if (parsed?.base && parsed?.secondary) {
+          setCustomTheme({
+            enabled: Boolean(parsed.enabled),
+            base: parsed.base,
+            secondary: parsed.secondary,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const handleApplyCustomTheme = useCallback((baseColor: string, secondaryColor: string) => {
+    const next = { enabled: true, base: baseColor, secondary: secondaryColor };
+    setCustomTheme(next);
+    AsyncStorage.setItem(CUSTOM_THEME_STORAGE_KEY, JSON.stringify(next)).catch(() => undefined);
+  }, []);
+
+  const effectiveTheme = useMemo(() => {
+    if (!customTheme.enabled) return theme;
+    const baseIsDark = isDarkColor(customTheme.base);
+    return {
+      ...theme,
+      bg: customTheme.base,
+      surface: baseIsDark ? withAlpha(customTheme.secondary, 0.12) : '#FFFFFF',
+      surfaceAlt: baseIsDark ? withAlpha(customTheme.secondary, 0.18) : '#F3F4F6',
+      primary: customTheme.secondary,
+      primaryText: baseIsDark ? '#0B0E14' : '#FFFFFF',
+      secondary: customTheme.secondary,
+      gold: customTheme.secondary,
+      goldSoft: withAlpha(customTheme.secondary, 0.18),
+      goldBorder: withAlpha(customTheme.secondary, 0.55),
+      border: withAlpha(customTheme.secondary, 0.35),
+      borderStrong: withAlpha(customTheme.secondary, 0.7),
+      accentGlow: withAlpha(customTheme.secondary, 0.25),
+      text: baseIsDark ? '#F9FAFB' : '#111827',
+      textSoft: baseIsDark ? '#E5E7EB' : '#374151',
+      textMuted: baseIsDark ? '#9CA3AF' : '#6B7280',
+      profileGradient: [customTheme.base, customTheme.secondary] as [string, string],
+    };
+  }, [customTheme, theme]);
+
   useEffect(() => {
     void syncBroadcastPushToken({
       userId: currentAccount?.id ?? null,
@@ -507,9 +583,9 @@ export default function PerfilScreen() {
   }, [currentAccount?.id, currentAccount?.role]);
 
   const insets = useSafeAreaInsets();
-  const isDark = isDarkColor(theme.bg);
+  const isDark = isDarkColor(effectiveTheme.bg);
   const bottomClearance = getFloatingTabClearance(insets.bottom, scSpace);
-  const glassControlBg = withAlpha(theme.surfaceAlt, isDark ? 0.54 : 0.72);
+  const glassControlBg = withAlpha(effectiveTheme.surfaceAlt, isDark ? 0.54 : 0.72);
   const glassControlBorder = withAlpha(isDark ? '#FFFFFF' : '#18181B', 0.14);
   const switchOffTrack = isDark ? '#3F3F46' : '#D4D4D8';
   const switchOffThumb = isDark ? '#E4E4E7' : '#FFFFFF';
@@ -766,18 +842,18 @@ export default function PerfilScreen() {
     <GlassCard
       radius={20}
       isDark={isDark}
-      surfaceColor={theme.surface}
+      surfaceColor={effectiveTheme.surface}
       intensity={32}
       contentStyle={{ padding: scSpace(15), gap: scSpace(10) }}
     >
       <View style={styles.rowStart}>
-        <Ionicons name="contrast-outline" size={17} color={theme.primary} />
-        <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(16) }]}>
+        <Ionicons name="contrast-outline" size={17} color={effectiveTheme.primary} />
+        <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(16) }]}>
           {t.profile.appearanceTitle}
         </Text>
       </View>
 
-      <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+      <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
         {t.common.language}
       </Text>
       <View style={styles.wrapRow}>
@@ -790,8 +866,8 @@ export default function PerfilScreen() {
               style={[
                 styles.langChip,
                 {
-                  backgroundColor: active ? theme.primary : glassControlBg,
-                  borderColor: active ? theme.primary : glassControlBorder,
+                  backgroundColor: active ? effectiveTheme.primary : glassControlBg,
+                  borderColor: active ? effectiveTheme.primary : glassControlBorder,
                   paddingHorizontal: scSpace(13),
                   paddingVertical: scSpace(7),
                 },
@@ -800,7 +876,7 @@ export default function PerfilScreen() {
               <Text
                 style={[
                   styles.langChipText,
-                  { color: active ? theme.primaryText : theme.textSoft, fontSize: scFont(12.5) },
+                  { color: active ? effectiveTheme.primaryText : effectiveTheme.textSoft, fontSize: scFont(12.5) },
                 ]}
               >
                 {opt.label}
@@ -810,30 +886,54 @@ export default function PerfilScreen() {
         })}
       </View>
 
-      <Text style={[styles.meta, { color: theme.textMuted, marginTop: 4, fontSize: scFont(12) }]}>
+      <Text style={[styles.meta, { color: effectiveTheme.textMuted, marginTop: 4, fontSize: scFont(12) }]}>
         {sCopy.title}
       </Text>
       <FontSizeSlider
         value={uiScale}
         onChange={setUiScale}
-        gold={theme.gold}
-        goldSoft={theme.goldSoft}
+        gold={effectiveTheme.gold}
+        goldSoft={effectiveTheme.goldSoft}
         trackBg={glassControlBg}
-        textColor={theme.text}
-        mutedColor={theme.textMuted}
+        textColor={effectiveTheme.text}
+        mutedColor={effectiveTheme.textMuted}
       />
 
-      <Text style={[styles.meta, { color: theme.textMuted, marginTop: 4, fontSize: scFont(12) }]}>
-        {t.common.palette}
-      </Text>
+      <View style={styles.rowBetween}>
+        <Text style={[styles.meta, { color: effectiveTheme.textMuted, marginTop: 4, fontSize: scFont(12) }]}>
+          {t.common.palette}
+        </Text>
+        <ScalePressable
+          onPress={() => setCustomPickerOpen(true)}
+          style={[
+            styles.customThemeBtn,
+            {
+              backgroundColor: customTheme.enabled ? effectiveTheme.goldSoft : glassControlBg,
+              borderColor: customTheme.enabled ? effectiveTheme.goldBorder : glassControlBorder,
+            },
+          ]}
+        >
+          <Ionicons name="color-palette-outline" size={14} color={effectiveTheme.primary} />
+          <Text style={[styles.customThemeBtnText, { color: effectiveTheme.primary, fontSize: scFont(12) }]}>
+            Personalizado
+          </Text>
+        </ScalePressable>
+      </View>
       <View style={styles.themesGrid}>
         {THEME_LIST.map((id) => {
           const item = MERS_THEMES[id];
-          const active = themeId === id;
+          const active = !customTheme.enabled && themeId === id;
           return (
             <ScalePressable
               key={id}
-              onPress={() => setThemeId(id)}
+              onPress={() => {
+                setCustomTheme((prev) => {
+                  const next = { ...prev, enabled: false };
+                  AsyncStorage.setItem(CUSTOM_THEME_STORAGE_KEY, JSON.stringify(next)).catch(() => undefined);
+                  return next;
+                });
+                setThemeId(id);
+              }}
               style={styles.themeTileWrap}
             >
               <View
@@ -841,7 +941,7 @@ export default function PerfilScreen() {
                   styles.themeTileInner,
                   {
                     backgroundColor: glassControlBg,
-                    borderColor: active ? theme.primary : glassControlBorder,
+                    borderColor: active ? effectiveTheme.primary : glassControlBorder,
                     borderWidth: active ? 1.5 : 1,
                     paddingVertical: scSpace(11),
                     paddingHorizontal: scSpace(10),
@@ -864,7 +964,7 @@ export default function PerfilScreen() {
                 </View>
                 <Text
                   numberOfLines={1}
-                  style={[styles.themeTileText, { color: theme.text, fontSize: scFont(12.5) }]}
+                  style={[styles.themeTileText, { color: effectiveTheme.text, fontSize: scFont(12.5) }]}
                 >
                   {t.themeNames[id]}
                 </Text>
@@ -880,32 +980,32 @@ export default function PerfilScreen() {
     <GlassCard
       radius={20}
       isDark={isDark}
-      surfaceColor={theme.surface}
+      surfaceColor={effectiveTheme.surface}
       intensity={32}
       contentStyle={{ padding: scSpace(15), gap: scSpace(10) }}
     >
       <View style={styles.rowStart}>
-        <Ionicons name="notifications-outline" size={17} color={theme.primary} />
-        <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(16) }]}>
+        <Ionicons name="notifications-outline" size={17} color={effectiveTheme.primary} />
+        <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(16) }]}>
           {nCopy.sectionTitle}
         </Text>
       </View>
 
       <View style={styles.notifRow}>
         <View style={styles.flexOne}>
-          <Text style={[styles.notifLabel, { color: theme.text, fontSize: scFont(14) }]}>
+          <Text style={[styles.notifLabel, { color: effectiveTheme.text, fontSize: scFont(14) }]}>
             {nCopy.masterLabel}
           </Text>
-          <Text style={[styles.metaSmall, { color: theme.textMuted, fontSize: scFont(11.5) }]}>
+          <Text style={[styles.metaSmall, { color: effectiveTheme.textMuted, fontSize: scFont(11.5) }]}>
             {nCopy.masterHint}
           </Text>
         </View>
         <Switch
           value={notificationPrefs.enabled}
           onValueChange={(val) => handleToggleNotif({ enabled: val })}
-          trackColor={{ false: switchOffTrack, true: theme.primary }}
+          trackColor={{ false: switchOffTrack, true: effectiveTheme.primary }}
           ios_backgroundColor={switchOffTrack}
-          thumbColor={notificationPrefs.enabled ? theme.primaryText : switchOffThumb}
+          thumbColor={notificationPrefs.enabled ? effectiveTheme.primaryText : switchOffThumb}
         />
       </View>
 
@@ -913,17 +1013,17 @@ export default function PerfilScreen() {
         style={[
           styles.notifSubList,
           {
-            borderTopColor: withAlpha(theme.border, 0.75),
+            borderTopColor: withAlpha(effectiveTheme.border, 0.75),
             opacity: notificationPrefs.enabled ? 1 : 0.45,
           },
         ]}
       >
         <View style={styles.notifRow}>
           <View style={styles.flexOne}>
-            <Text style={[styles.notifSubLabel, { color: theme.text, fontSize: scFont(13) }]}>
+            <Text style={[styles.notifSubLabel, { color: effectiveTheme.text, fontSize: scFont(13) }]}>
               {nCopy.cultosLabel}
             </Text>
-            <Text style={[styles.metaSmall, { color: theme.textMuted, fontSize: scFont(11.5) }]}>
+            <Text style={[styles.metaSmall, { color: effectiveTheme.textMuted, fontSize: scFont(11.5) }]}>
               {nCopy.cultosHint}
             </Text>
           </View>
@@ -931,7 +1031,7 @@ export default function PerfilScreen() {
             disabled={!notificationPrefs.enabled}
             value={notificationPrefs.cultos}
             onValueChange={(val) => handleToggleNotif({ cultos: val })}
-            trackColor={{ false: switchOffTrack, true: theme.secondary }}
+            trackColor={{ false: switchOffTrack, true: effectiveTheme.secondary }}
             ios_backgroundColor={switchOffTrack}
             thumbColor={notificationPrefs.cultos ? pastorActiveText : switchOffThumb}
           />
@@ -939,10 +1039,10 @@ export default function PerfilScreen() {
 
         <View style={styles.notifRow}>
           <View style={styles.flexOne}>
-            <Text style={[styles.notifSubLabel, { color: theme.text, fontSize: scFont(13) }]}>
+            <Text style={[styles.notifSubLabel, { color: effectiveTheme.text, fontSize: scFont(13) }]}>
               {nCopy.liveLabel}
             </Text>
-            <Text style={[styles.metaSmall, { color: theme.textMuted, fontSize: scFont(11.5) }]}>
+            <Text style={[styles.metaSmall, { color: effectiveTheme.textMuted, fontSize: scFont(11.5) }]}>
               {nCopy.liveHint}
             </Text>
           </View>
@@ -950,7 +1050,7 @@ export default function PerfilScreen() {
             disabled={!notificationPrefs.enabled}
             value={notificationPrefs.enVivo}
             onValueChange={(val) => handleToggleNotif({ enVivo: val })}
-            trackColor={{ false: switchOffTrack, true: theme.secondary }}
+            trackColor={{ false: switchOffTrack, true: effectiveTheme.secondary }}
             ios_backgroundColor={switchOffTrack}
             thumbColor={notificationPrefs.enVivo ? pastorActiveText : switchOffThumb}
           />
@@ -958,10 +1058,10 @@ export default function PerfilScreen() {
 
         <View style={styles.notifRow}>
           <View style={styles.flexOne}>
-            <Text style={[styles.notifSubLabel, { color: theme.text, fontSize: scFont(13) }]}>
+            <Text style={[styles.notifSubLabel, { color: effectiveTheme.text, fontSize: scFont(13) }]}>
               {nCopy.broadcastLabel}
             </Text>
-            <Text style={[styles.metaSmall, { color: theme.textMuted, fontSize: scFont(11.5) }]}>
+            <Text style={[styles.metaSmall, { color: effectiveTheme.textMuted, fontSize: scFont(11.5) }]}>
               {nCopy.broadcastHint}
             </Text>
           </View>
@@ -969,7 +1069,7 @@ export default function PerfilScreen() {
             disabled={!notificationPrefs.enabled}
             value={notificationPrefs.difusion}
             onValueChange={(val) => handleToggleNotif({ difusion: val })}
-            trackColor={{ false: switchOffTrack, true: theme.secondary }}
+            trackColor={{ false: switchOffTrack, true: effectiveTheme.secondary }}
             ios_backgroundColor={switchOffTrack}
             thumbColor={notificationPrefs.difusion ? pastorActiveText : switchOffThumb}
           />
@@ -984,10 +1084,10 @@ export default function PerfilScreen() {
           ]}
           onPress={() => handleTestNotif('culto')}
         >
-          <Ionicons name="radio-outline" size={14} color={theme.primary} />
+          <Ionicons name="radio-outline" size={14} color={effectiveTheme.primary} />
           <Text
             numberOfLines={1}
-            style={[styles.testBtnText, { color: theme.text, fontSize: scFont(12.5) }]}
+            style={[styles.testBtnText, { color: effectiveTheme.text, fontSize: scFont(12.5) }]}
           >
             {nCopy.testCulto}
           </Text>
@@ -999,10 +1099,10 @@ export default function PerfilScreen() {
           ]}
           onPress={() => handleTestNotif('difusion')}
         >
-          <Ionicons name="megaphone-outline" size={14} color={theme.secondary} />
+          <Ionicons name="megaphone-outline" size={14} color={effectiveTheme.secondary} />
           <Text
             numberOfLines={1}
-            style={[styles.testBtnText, { color: theme.text, fontSize: scFont(12.5) }]}
+            style={[styles.testBtnText, { color: effectiveTheme.text, fontSize: scFont(12.5) }]}
           >
             {nCopy.testBroadcast}
           </Text>
@@ -1016,12 +1116,12 @@ export default function PerfilScreen() {
     return (
       <SafeAreaView
         edges={['top', 'left', 'right']}
-        style={[styles.safeArea, { backgroundColor: theme.bg }]}
+        style={[styles.safeArea, { backgroundColor: effectiveTheme.bg }]}
       >
         <GlassAmbientOrbs
-          primary={theme.primary}
-          secondary={theme.secondary}
-          glow={theme.accentGlow}
+          primary={effectiveTheme.primary}
+          secondary={effectiveTheme.secondary}
+          glow={effectiveTheme.accentGlow}
         />
 
         <KeyboardAvoidingView
@@ -1041,10 +1141,10 @@ export default function PerfilScreen() {
             ]}
           >
             <FadeSlideIn delay={0}>
-              <Text style={[styles.title, { color: theme.text, fontSize: scFont(24) }]}>
+              <Text style={[styles.title, { color: effectiveTheme.text, fontSize: scFont(24) }]}>
                 {eCopy.accountTitle}
               </Text>
-              <Text style={[styles.subtitle, { color: theme.textMuted, fontSize: scFont(13) }]}>
+              <Text style={[styles.subtitle, { color: effectiveTheme.textMuted, fontSize: scFont(13) }]}>
                 {eCopy.accountSubtitle}
               </Text>
             </FadeSlideIn>
@@ -1053,8 +1153,8 @@ export default function PerfilScreen() {
               <GlassCard
                 radius={22}
                 isDark={isDark}
-                surfaceColor={theme.surface}
-                borderColor={withAlpha(theme.borderStrong, 0.9)}
+                surfaceColor={effectiveTheme.surface}
+                borderColor={withAlpha(effectiveTheme.borderStrong, 0.9)}
                 intensity={38}
                 contentStyle={{ padding: scSpace(15), gap: scSpace(11) }}
               >
@@ -1067,7 +1167,7 @@ export default function PerfilScreen() {
                   <Pressable
                     style={[
                       styles.segmentBtn,
-                      authMode === 'login' && { backgroundColor: theme.primary },
+                      authMode === 'login' && { backgroundColor: effectiveTheme.primary },
                     ]}
                     onPress={() => setAuthMode('login')}
                   >
@@ -1076,7 +1176,7 @@ export default function PerfilScreen() {
                       style={[
                         styles.segmentText,
                         {
-                          color: authMode === 'login' ? theme.primaryText : theme.textMuted,
+                          color: authMode === 'login' ? effectiveTheme.primaryText : effectiveTheme.textMuted,
                           fontSize: scFont(12.5),
                         },
                       ]}
@@ -1087,7 +1187,7 @@ export default function PerfilScreen() {
                   <Pressable
                     style={[
                       styles.segmentBtn,
-                      authMode === 'register' && { backgroundColor: theme.primary },
+                      authMode === 'register' && { backgroundColor: effectiveTheme.primary },
                     ]}
                     onPress={() => setAuthMode('register')}
                   >
@@ -1096,7 +1196,7 @@ export default function PerfilScreen() {
                       style={[
                         styles.segmentText,
                         {
-                          color: authMode === 'register' ? theme.primaryText : theme.textMuted,
+                          color: authMode === 'register' ? effectiveTheme.primaryText : effectiveTheme.textMuted,
                           fontSize: scFont(12.5),
                         },
                       ]}
@@ -1114,13 +1214,13 @@ export default function PerfilScreen() {
                       autoCapitalize="none"
                       autoCorrect={false}
                       placeholder={eCopy.userOrEmailPh}
-                      placeholderTextColor={theme.textMuted}
+                      placeholderTextColor={effectiveTheme.textMuted}
                       style={[
                         styles.input,
                         {
                           backgroundColor: glassControlBg,
                           borderColor: glassControlBorder,
-                          color: theme.text,
+                          color: effectiveTheme.text,
                           fontSize: scFont(14),
                         },
                       ]}
@@ -1139,17 +1239,17 @@ export default function PerfilScreen() {
                         autoCapitalize="none"
                         autoCorrect={false}
                         placeholder={eCopy.passwordPh}
-                        placeholderTextColor={theme.textMuted}
+                        placeholderTextColor={effectiveTheme.textMuted}
                         style={[
                           styles.passwordInput,
-                          { color: theme.text, fontSize: scFont(14) },
+                          { color: effectiveTheme.text, fontSize: scFont(14) },
                         ]}
                       />
                       <Pressable hitSlop={8} onPress={() => setShowPassword((v) => !v)}>
                         <Ionicons
                           name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                           size={19}
-                          color={theme.textMuted}
+                          color={effectiveTheme.textMuted}
                         />
                       </Pressable>
                     </View>
@@ -1158,7 +1258,7 @@ export default function PerfilScreen() {
                       <Text
                         style={[
                           styles.meta,
-                          { color: theme.textSoft, fontSize: scFont(12.5), flexShrink: 1 },
+                          { color: effectiveTheme.textSoft, fontSize: scFont(12.5), flexShrink: 1 },
                         ]}
                       >
                         {eCopy.rememberLabel}
@@ -1166,22 +1266,22 @@ export default function PerfilScreen() {
                       <Switch
                         value={rememberCreds}
                         onValueChange={setRememberCreds}
-                        trackColor={{ false: switchOffTrack, true: theme.primary }}
+                        trackColor={{ false: switchOffTrack, true: effectiveTheme.primary }}
                         ios_backgroundColor={switchOffTrack}
-                        thumbColor={rememberCreds ? theme.primaryText : switchOffThumb}
+                        thumbColor={rememberCreds ? effectiveTheme.primaryText : switchOffThumb}
                       />
                     </View>
 
                     <ScalePressable
                       disabled={authBusy}
-                      style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                      style={[styles.primaryBtn, { backgroundColor: effectiveTheme.primary }]}
                       onPress={handleLoginSubmit}
                     >
-                      <Ionicons name="log-in-outline" size={17} color={theme.primaryText} />
+                      <Ionicons name="log-in-outline" size={17} color={effectiveTheme.primaryText} />
                       <Text
                         style={[
                           styles.primaryBtnText,
-                          { color: theme.primaryText, fontSize: scFont(14) },
+                          { color: effectiveTheme.primaryText, fontSize: scFont(14) },
                         ]}
                       >
                         {eCopy.loginBtn}
@@ -1198,7 +1298,7 @@ export default function PerfilScreen() {
                           setLoginPassword('');
                         }}
                       >
-                        <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                        <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                           {eCopy.forgetCreds}
                         </Text>
                       </Pressable>
@@ -1214,27 +1314,27 @@ export default function PerfilScreen() {
                             uri={draftAvatarUri}
                             size={82}
                             accentColor={defaultAvatarAccent}
-                            ringColor={theme.borderStrong}
+                            ringColor={effectiveTheme.borderStrong}
                           />
                           <View
                             style={[
                               styles.cameraBadge,
-                              { backgroundColor: theme.primary, borderColor: theme.surface },
+                              { backgroundColor: effectiveTheme.primary, borderColor: effectiveTheme.surface },
                             ]}
                           >
-                            <Ionicons name="camera" size={14} color={theme.primaryText} />
+                            <Ionicons name="camera" size={14} color={effectiveTheme.primaryText} />
                           </View>
                         </View>
                       </ScalePressable>
                       <View style={styles.photoActionsRow}>
                         <Pressable onPress={handlePickDraftPhoto}>
-                          <Text style={[styles.photoLink, { color: theme.primary, fontSize: scFont(12.5) }]}>
+                          <Text style={[styles.photoLink, { color: effectiveTheme.primary, fontSize: scFont(12.5) }]}>
                             {draftAvatarUri ? t.profile.changePhoto : t.profile.addPhoto}
                           </Text>
                         </Pressable>
                         {draftAvatarUri ? (
                           <Pressable onPress={() => setDraftAvatarUri(null)}>
-                            <Text style={[styles.photoLink, { color: theme.textMuted, fontSize: scFont(12.5) }]}>
+                            <Text style={[styles.photoLink, { color: effectiveTheme.textMuted, fontSize: scFont(12.5) }]}>
                               {t.profile.removePhoto}
                             </Text>
                           </Pressable>
@@ -1246,13 +1346,13 @@ export default function PerfilScreen() {
                       value={regName}
                       onChangeText={setRegName}
                       placeholder={t.profile.namePlaceholder}
-                      placeholderTextColor={theme.textMuted}
+                      placeholderTextColor={effectiveTheme.textMuted}
                       style={[
                         styles.input,
                         {
                           backgroundColor: glassControlBg,
                           borderColor: glassControlBorder,
-                          color: theme.text,
+                          color: effectiveTheme.text,
                           fontSize: scFont(14),
                         },
                       ]}
@@ -1263,13 +1363,13 @@ export default function PerfilScreen() {
                       autoCapitalize="none"
                       autoCorrect={false}
                       placeholder={t.profile.usernamePlaceholder}
-                      placeholderTextColor={theme.textMuted}
+                      placeholderTextColor={effectiveTheme.textMuted}
                       style={[
                         styles.input,
                         {
                           backgroundColor: glassControlBg,
                           borderColor: glassControlBorder,
-                          color: theme.text,
+                          color: effectiveTheme.text,
                           fontSize: scFont(14),
                         },
                       ]}
@@ -1281,13 +1381,13 @@ export default function PerfilScreen() {
                       autoCorrect={false}
                       keyboardType="email-address"
                       placeholder={eCopy.optionalEmailPh}
-                      placeholderTextColor={theme.textMuted}
+                      placeholderTextColor={effectiveTheme.textMuted}
                       style={[
                         styles.input,
                         {
                           backgroundColor: glassControlBg,
                           borderColor: glassControlBorder,
-                          color: theme.text,
+                          color: effectiveTheme.text,
                           fontSize: scFont(14),
                         },
                       ]}
@@ -1305,17 +1405,17 @@ export default function PerfilScreen() {
                         autoCapitalize="none"
                         autoCorrect={false}
                         placeholder={eCopy.passwordPh}
-                        placeholderTextColor={theme.textMuted}
+                        placeholderTextColor={effectiveTheme.textMuted}
                         style={[
                           styles.passwordInput,
-                          { color: theme.text, fontSize: scFont(14) },
+                          { color: effectiveTheme.text, fontSize: scFont(14) },
                         ]}
                       />
                       <Pressable hitSlop={8} onPress={() => setShowPassword((v) => !v)}>
                         <Ionicons
                           name={showPassword ? 'eye-off-outline' : 'eye-outline'}
                           size={19}
-                          color={theme.textMuted}
+                          color={effectiveTheme.textMuted}
                         />
                       </Pressable>
                     </View>
@@ -1324,7 +1424,7 @@ export default function PerfilScreen() {
                       <Text
                         style={[
                           styles.meta,
-                          { color: theme.textSoft, fontSize: scFont(12.5), flexShrink: 1 },
+                          { color: effectiveTheme.textSoft, fontSize: scFont(12.5), flexShrink: 1 },
                         ]}
                       >
                         {eCopy.rememberLabel}
@@ -1332,22 +1432,22 @@ export default function PerfilScreen() {
                       <Switch
                         value={rememberCreds}
                         onValueChange={setRememberCreds}
-                        trackColor={{ false: switchOffTrack, true: theme.primary }}
+                        trackColor={{ false: switchOffTrack, true: effectiveTheme.primary }}
                         ios_backgroundColor={switchOffTrack}
-                        thumbColor={rememberCreds ? theme.primaryText : switchOffThumb}
+                        thumbColor={rememberCreds ? effectiveTheme.primaryText : switchOffThumb}
                       />
                     </View>
 
                     <ScalePressable
                       disabled={authBusy}
-                      style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+                      style={[styles.primaryBtn, { backgroundColor: effectiveTheme.primary }]}
                       onPress={handleRegisterSubmit}
                     >
-                      <Ionicons name="person-add-outline" size={16} color={theme.primaryText} />
+                      <Ionicons name="person-add-outline" size={16} color={effectiveTheme.primaryText} />
                       <Text
                         style={[
                           styles.primaryBtnText,
-                          { color: theme.primaryText, fontSize: scFont(14) },
+                          { color: effectiveTheme.primaryText, fontSize: scFont(14) },
                         ]}
                       >
                         {eCopy.registerBtn}
@@ -1363,7 +1463,7 @@ export default function PerfilScreen() {
 
             {accounts.length > 0 ? (
               <FadeSlideIn delay={170} style={styles.section}>
-                <Text style={[styles.sectionTitle, { color: theme.text, fontSize: scFont(15) }]}>
+                <Text style={[styles.sectionTitle, { color: effectiveTheme.text, fontSize: scFont(15) }]}>
                   {t.profile.savedAccounts}
                 </Text>
                 {accounts.map((acc) => (
@@ -1379,7 +1479,7 @@ export default function PerfilScreen() {
                     <GlassCard
                       radius={16}
                       isDark={isDark}
-                      surfaceColor={theme.surface}
+                      surfaceColor={effectiveTheme.surface}
                       intensity={28}
                       contentStyle={styles.accountRowInner}
                     >
@@ -1388,17 +1488,17 @@ export default function PerfilScreen() {
                         uri={acc.avatarUri}
                         size={44}
                         accentColor={resolveGrayscaleAccent(acc.accentColor, defaultAvatarAccent)}
-                        ringColor={theme.borderStrong}
+                        ringColor={effectiveTheme.borderStrong}
                       />
                       <View style={styles.flexOne}>
-                        <Text style={[styles.rowTitle, { color: theme.text, fontSize: scFont(13.5) }]}>
+                        <Text style={[styles.rowTitle, { color: effectiveTheme.text, fontSize: scFont(13.5) }]}>
                           {acc.displayName}
                         </Text>
-                        <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                        <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                           @{acc.username}
                         </Text>
                       </View>
-                      <Ionicons name="key-outline" size={17} color={theme.textMuted} />
+                      <Ionicons name="key-outline" size={17} color={effectiveTheme.textMuted} />
                     </GlassCard>
                   </ScalePressable>
                 ))}
@@ -1406,6 +1506,14 @@ export default function PerfilScreen() {
             ) : null}
           </ScrollView>
         </KeyboardAvoidingView>
+
+        <CustomThemePicker
+          visible={customPickerOpen}
+          initialBase={customTheme.base}
+          initialSecondary={customTheme.secondary}
+          onClose={() => setCustomPickerOpen(false)}
+          onApply={handleApplyCustomTheme}
+        />
       </SafeAreaView>
     );
   }
@@ -1413,12 +1521,12 @@ export default function PerfilScreen() {
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
-      style={[styles.safeArea, { backgroundColor: theme.bg }]}
+      style={[styles.safeArea, { backgroundColor: effectiveTheme.bg }]}
     >
       <GlassAmbientOrbs
-        primary={theme.primary}
-        secondary={theme.secondary}
-        glow={theme.accentGlow}
+        primary={effectiveTheme.primary}
+        secondary={effectiveTheme.secondary}
+        glow={effectiveTheme.accentGlow}
       />
 
       <ScrollView
@@ -1436,19 +1544,19 @@ export default function PerfilScreen() {
           <GlassCard
             radius={24}
             isDark={isDark}
-            surfaceColor={theme.surface}
-            borderColor={withAlpha(theme.borderStrong, 0.9)}
+            surfaceColor={effectiveTheme.surface}
+            borderColor={withAlpha(effectiveTheme.borderStrong, 0.9)}
             intensity={38}
             contentStyle={{ padding: 0 }}
           >
             <LinearGradient
-              colors={theme.profileGradient}
+              colors={effectiveTheme.profileGradient}
               start={{ x: 0, y: 0 }}
               end={{ x: 1, y: 1 }}
               style={styles.coverBanner}
             >
               <FloatingOrb
-                color={theme.accentGlow}
+                color={effectiveTheme.accentGlow}
                 size={130}
                 duration={5800}
                 style={{ top: -35, right: -25 }}
@@ -1467,24 +1575,24 @@ export default function PerfilScreen() {
                         currentAccount.accentColor,
                         defaultAvatarAccent
                       )}
-                      ringColor={theme.borderStrong}
+                      ringColor={effectiveTheme.borderStrong}
                     />
                     <View
                       style={[
                         styles.cameraBadge,
-                        { backgroundColor: theme.primary, borderColor: theme.surface },
+                        { backgroundColor: effectiveTheme.primary, borderColor: effectiveTheme.surface },
                       ]}
                     >
-                      <Ionicons name="camera" size={14} color={theme.primaryText} />
+                      <Ionicons name="camera" size={14} color={effectiveTheme.primaryText} />
                     </View>
                   </View>
                 </ScalePressable>
 
                 <View style={styles.flexOne}>
-                  <Text style={[styles.profileName, { color: theme.text, fontSize: scFont(19) }]}>
+                  <Text style={[styles.profileName, { color: effectiveTheme.text, fontSize: scFont(19) }]}>
                     {currentAccount.displayName}
                   </Text>
-                  <Text style={[styles.profileHandle, { color: theme.textMuted, fontSize: scFont(13) }]}>
+                  <Text style={[styles.profileHandle, { color: effectiveTheme.textMuted, fontSize: scFont(13) }]}>
                     @{currentAccount.username}
                   </Text>
                   <View
@@ -1496,11 +1604,11 @@ export default function PerfilScreen() {
                     <Ionicons
                       name={currentAccount.role === 'user' ? 'person' : 'shield-checkmark'}
                       size={11}
-                      color={theme.primary}
+                      color={effectiveTheme.primary}
                     />
                     <Text
                       numberOfLines={1}
-                      style={[styles.linkedText, { color: theme.primary, fontSize: scFont(11) }]}
+                      style={[styles.linkedText, { color: effectiveTheme.primary, fontSize: scFont(11) }]}
                     >
                       {roleBadgeLabel}
                     </Text>
@@ -1509,7 +1617,7 @@ export default function PerfilScreen() {
               </View>
 
               {currentAccount.bio ? (
-                <Text style={[styles.bio, { color: theme.textSoft, fontSize: scFont(13) }]}>
+                <Text style={[styles.bio, { color: effectiveTheme.textSoft, fontSize: scFont(13) }]}>
                   {currentAccount.bio}
                 </Text>
               ) : null}
@@ -1517,30 +1625,30 @@ export default function PerfilScreen() {
               <View
                 style={[
                   styles.statsRow,
-                  { borderColor: withAlpha(theme.border, 0.75) },
+                  { borderColor: withAlpha(effectiveTheme.border, 0.75) },
                 ]}
               >
                 <View style={styles.statBox}>
-                  <Text style={[styles.statNum, { color: theme.text, fontSize: scFont(18) }]}>
+                  <Text style={[styles.statNum, { color: effectiveTheme.text, fontSize: scFont(18) }]}>
                     {currentAccount.likedVideoIds.length}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                     {t.profile.videosStat}
                   </Text>
                 </View>
                 <View style={styles.statBox}>
-                  <Text style={[styles.statNum, { color: theme.text, fontSize: scFont(18) }]}>
+                  <Text style={[styles.statNum, { color: effectiveTheme.text, fontSize: scFont(18) }]}>
                     {currentAccount.likedVerseIds.length}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                     {t.profile.versesStat}
                   </Text>
                 </View>
                 <View style={styles.statBox}>
-                  <Text style={[styles.statNum, { color: theme.text, fontSize: scFont(18) }]}>
+                  <Text style={[styles.statNum, { color: effectiveTheme.text, fontSize: scFont(18) }]}>
                     {myPosts.length}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                     {t.profile.messagesStat}
                   </Text>
                 </View>
@@ -1548,13 +1656,13 @@ export default function PerfilScreen() {
 
               <View style={styles.btnRow}>
                 <ScalePressable
-                  style={[styles.primaryBtn, { flex: 1, backgroundColor: theme.primary }]}
+                  style={[styles.primaryBtn, { flex: 1, backgroundColor: effectiveTheme.primary }]}
                   onPress={openEditModal}
                 >
-                  <Ionicons name="create-outline" size={16} color={theme.primaryText} />
+                  <Ionicons name="create-outline" size={16} color={effectiveTheme.primaryText} />
                   <Text
                     numberOfLines={1}
-                    style={[styles.primaryBtnText, { color: theme.primaryText, fontSize: scFont(13) }]}
+                    style={[styles.primaryBtnText, { color: effectiveTheme.primaryText, fontSize: scFont(13) }]}
                   >
                     {t.profile.editProfile}
                   </Text>
@@ -1569,10 +1677,10 @@ export default function PerfilScreen() {
                     signOut().catch(() => undefined);
                   }}
                 >
-                  <Ionicons name="log-out-outline" size={16} color={theme.text} />
+                  <Ionicons name="log-out-outline" size={16} color={effectiveTheme.text} />
                   <Text
                     numberOfLines={1}
-                    style={[styles.secondaryBtnText, { color: theme.text, fontSize: scFont(13) }]}
+                    style={[styles.secondaryBtnText, { color: effectiveTheme.text, fontSize: scFont(13) }]}
                   >
                     {t.profile.switchAccount}
                   </Text>
@@ -1587,18 +1695,18 @@ export default function PerfilScreen() {
           <GlassCard
             radius={20}
             isDark={isDark}
-            surfaceColor={theme.surface}
-            borderColor={withAlpha(theme.borderStrong, 0.85)}
+            surfaceColor={effectiveTheme.surface}
+            borderColor={withAlpha(effectiveTheme.borderStrong, 0.85)}
             intensity={32}
             contentStyle={{ padding: scSpace(15), gap: scSpace(10) }}
           >
             <View style={styles.rowStart}>
-              <Ionicons name="shield-outline" size={17} color={theme.primary} />
-              <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(16) }]}>
+              <Ionicons name="shield-outline" size={17} color={effectiveTheme.primary} />
+              <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(16) }]}>
                 {eCopy.staffTitle}
               </Text>
             </View>
-            <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+            <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
               {eCopy.staffHint}
             </Text>
 
@@ -1608,8 +1716,8 @@ export default function PerfilScreen() {
                   styles.secondaryBtn,
                   {
                     flex: 1,
-                    backgroundColor: isModerator ? theme.primary : glassControlBg,
-                    borderColor: isModerator ? theme.primary : glassControlBorder,
+                    backgroundColor: isModerator ? effectiveTheme.primary : glassControlBg,
+                    borderColor: isModerator ? effectiveTheme.primary : glassControlBorder,
                   },
                 ]}
                 onPress={() => handleOpenStaffPanel('moderator')}
@@ -1617,14 +1725,14 @@ export default function PerfilScreen() {
                 <Ionicons
                   name="shield-checkmark-outline"
                   size={15}
-                  color={isModerator ? theme.primaryText : theme.primary}
+                  color={isModerator ? effectiveTheme.primaryText : effectiveTheme.primary}
                 />
                 <Text
                   numberOfLines={1}
                   style={[
                     styles.testBtnText,
                     {
-                      color: isModerator ? theme.primaryText : theme.text,
+                      color: isModerator ? effectiveTheme.primaryText : effectiveTheme.text,
                       fontSize: scFont(12),
                     },
                   ]}
@@ -1641,8 +1749,8 @@ export default function PerfilScreen() {
                   styles.secondaryBtn,
                   {
                     flex: 1,
-                    backgroundColor: isPastor ? theme.secondary : glassControlBg,
-                    borderColor: isPastor ? theme.secondary : glassControlBorder,
+                    backgroundColor: isPastor ? effectiveTheme.secondary : glassControlBg,
+                    borderColor: isPastor ? effectiveTheme.secondary : glassControlBorder,
                   },
                 ]}
                 onPress={() => handleOpenStaffPanel('pastor')}
@@ -1650,14 +1758,14 @@ export default function PerfilScreen() {
                 <Ionicons
                   name="lock-open-outline"
                   size={15}
-                  color={isPastor ? pastorActiveText : theme.secondary}
+                  color={isPastor ? pastorActiveText : effectiveTheme.secondary}
                 />
                 <Text
                   numberOfLines={1}
                   style={[
                     styles.testBtnText,
                     {
-                      color: isPastor ? pastorActiveText : theme.text,
+                      color: isPastor ? pastorActiveText : effectiveTheme.text,
                       fontSize: scFont(12),
                     },
                   ]}
@@ -1672,7 +1780,7 @@ export default function PerfilScreen() {
 
             {currentAccount.role !== 'user' ? (
               <Pressable onPress={() => resetRoleToUser()} style={styles.centerLink}>
-                <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                   {eCopy.backToMember}
                 </Text>
               </Pressable>
@@ -1684,24 +1792,24 @@ export default function PerfilScreen() {
         <FadeSlideIn delay={105}>{NotificationsCard}</FadeSlideIn>
 
         <FadeSlideIn delay={135} style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: theme.text, fontSize: scFont(15) }]}>
+          <Text style={[styles.sectionTitle, { color: effectiveTheme.text, fontSize: scFont(15) }]}>
             {t.profile.pinnedTitle}
           </Text>
 
           <GlassCard
             radius={18}
             isDark={isDark}
-            surfaceColor={theme.surface}
+            surfaceColor={effectiveTheme.surface}
             intensity={30}
             contentStyle={{ padding: scSpace(14), gap: 8 }}
           >
             <View style={styles.rowBetween}>
-              <Text style={[styles.pinLabel, { color: theme.primary, fontSize: scFont(11) }]}>
+              <Text style={[styles.pinLabel, { color: effectiveTheme.primary, fontSize: scFont(11) }]}>
                 {t.profile.favVideoLabel}
               </Text>
               {favoriteVideo ? (
                 <Pressable onPress={() => toggleFavoriteVideo(favoriteVideo.id)}>
-                  <Text style={[styles.unpinText, { color: theme.textMuted }]}>
+                  <Text style={[styles.unpinText, { color: effectiveTheme.textMuted }]}>
                     {t.common.remove}
                   </Text>
                 </Pressable>
@@ -1716,22 +1824,22 @@ export default function PerfilScreen() {
               >
                 <Image
                   source={{ uri: favoriteVideo.thumbnail }}
-                  style={[styles.pinThumb, { backgroundColor: theme.surfaceAlt }]}
+                  style={[styles.pinThumb, { backgroundColor: effectiveTheme.surfaceAlt }]}
                 />
                 <View style={styles.flexOne}>
                   <Text
                     numberOfLines={2}
-                    style={[styles.rowTitle, { color: theme.text, fontSize: scFont(13) }]}
+                    style={[styles.rowTitle, { color: effectiveTheme.text, fontSize: scFont(13) }]}
                   >
                     {favoriteVideo.title}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                     Tocar para reproducir
                   </Text>
                 </View>
               </ScalePressable>
             ) : (
-              <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+              <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                 {t.profile.favVideoEmpty}
               </Text>
             )}
@@ -1740,17 +1848,17 @@ export default function PerfilScreen() {
           <GlassCard
             radius={18}
             isDark={isDark}
-            surfaceColor={theme.surface}
+            surfaceColor={effectiveTheme.surface}
             intensity={30}
             contentStyle={{ padding: scSpace(14), gap: 8 }}
           >
             <View style={styles.rowBetween}>
-              <Text style={[styles.pinLabel, { color: theme.primary, fontSize: scFont(11) }]}>
+              <Text style={[styles.pinLabel, { color: effectiveTheme.primary, fontSize: scFont(11) }]}>
                 {t.profile.favVerseLabel}
               </Text>
               {favoriteVerse ? (
                 <Pressable onPress={() => toggleFavoriteVerse(favoriteVerse.id)}>
-                  <Text style={[styles.unpinText, { color: theme.textMuted }]}>
+                  <Text style={[styles.unpinText, { color: effectiveTheme.textMuted }]}>
                     {t.common.remove}
                   </Text>
                 </Pressable>
@@ -1764,15 +1872,15 @@ export default function PerfilScreen() {
                   )
                 }
               >
-                <Text style={[styles.verseRef, { color: theme.text, fontSize: scFont(16) }]}>
+                <Text style={[styles.verseRef, { color: effectiveTheme.text, fontSize: scFont(16) }]}>
                   {favoriteVerse.reference}
                 </Text>
-                <Text style={[styles.meta, { color: theme.textSoft, fontSize: scFont(12.5) }]}>
+                <Text style={[styles.meta, { color: effectiveTheme.textSoft, fontSize: scFont(12.5) }]}>
                   {favoriteVerse.reflections[language]}
                 </Text>
               </Pressable>
             ) : (
-              <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+              <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                 {t.profile.favVerseEmpty}
               </Text>
             )}
@@ -1782,7 +1890,7 @@ export default function PerfilScreen() {
         <GlassCard
           radius={14}
           isDark={isDark}
-          surfaceColor={theme.surface}
+          surfaceColor={effectiveTheme.surface}
           intensity={28}
           contentStyle={styles.segmentInner}
         >
@@ -1797,14 +1905,14 @@ export default function PerfilScreen() {
             return (
               <Pressable
                 key={item.key}
-                style={[styles.segmentBtn, active && { backgroundColor: theme.primary }]}
+                style={[styles.segmentBtn, active && { backgroundColor: effectiveTheme.primary }]}
                 onPress={() => setTab(item.key)}
               >
                 <Text
                   numberOfLines={1}
                   style={[
                     styles.segmentText,
-                    { color: active ? theme.primaryText : theme.textMuted, fontSize: scFont(12) },
+                    { color: active ? effectiveTheme.primaryText : effectiveTheme.textMuted, fontSize: scFont(12) },
                   ]}
                 >
                   {item.label}
@@ -1819,11 +1927,11 @@ export default function PerfilScreen() {
             <GlassCard
               radius={16}
               isDark={isDark}
-              surfaceColor={theme.surface}
+              surfaceColor={effectiveTheme.surface}
               intensity={28}
               contentStyle={styles.emptyInner}
             >
-              <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12.5) }]}>
+              <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12.5) }]}>
                 {t.profile.emptyVideos}
               </Text>
             </GlassCard>
@@ -1833,13 +1941,13 @@ export default function PerfilScreen() {
                 key={video.id}
                 radius={16}
                 isDark={isDark}
-                surfaceColor={theme.surface}
+                surfaceColor={effectiveTheme.surface}
                 intensity={28}
                 contentStyle={styles.savedRowInner}
               >
                 <Image
                   source={{ uri: video.thumbnail }}
-                  style={[styles.pinThumb, { backgroundColor: theme.surfaceAlt }]}
+                  style={[styles.pinThumb, { backgroundColor: effectiveTheme.surfaceAlt }]}
                 />
                 <Pressable
                   style={styles.flexOne}
@@ -1847,11 +1955,11 @@ export default function PerfilScreen() {
                 >
                   <Text
                     numberOfLines={2}
-                    style={[styles.rowTitle, { color: theme.text, fontSize: scFont(13) }]}
+                    style={[styles.rowTitle, { color: effectiveTheme.text, fontSize: scFont(13) }]}
                   >
                     {video.title}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                     {video.publishedAt ? formatDateEs(video.publishedAt, language) : 'MERS'}
                   </Text>
                 </Pressable>
@@ -1861,7 +1969,7 @@ export default function PerfilScreen() {
                   activeIcon="heart"
                   inactiveIcon="heart-outline"
                   activeColor={isDark ? '#F87171' : '#EF4444'}
-                  inactiveColor={theme.textMuted}
+                  inactiveColor={effectiveTheme.textMuted}
                   size={20}
                 />
               </GlassCard>
@@ -1874,11 +1982,11 @@ export default function PerfilScreen() {
             <GlassCard
               radius={16}
               isDark={isDark}
-              surfaceColor={theme.surface}
+              surfaceColor={effectiveTheme.surface}
               intensity={28}
               contentStyle={styles.emptyInner}
             >
-              <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12.5) }]}>
+              <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12.5) }]}>
                 {t.profile.emptyVerses}
               </Text>
             </GlassCard>
@@ -1893,14 +2001,14 @@ export default function PerfilScreen() {
                 <GlassCard
                   radius={18}
                   isDark={isDark}
-                  surfaceColor={theme.surface}
+                  surfaceColor={effectiveTheme.surface}
                   intensity={28}
                   contentStyle={{ padding: scSpace(15), gap: 6 }}
                 >
-                  <Text style={[styles.rowTitle, { color: theme.text, fontSize: scFont(13.5) }]}>
+                  <Text style={[styles.rowTitle, { color: effectiveTheme.text, fontSize: scFont(13.5) }]}>
                     {v.reference} · {v.version}
                   </Text>
-                  <Text style={[styles.meta, { color: theme.textSoft, fontSize: scFont(12.5) }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textSoft, fontSize: scFont(12.5) }]}>
                     {v.reflections[language]}
                   </Text>
                 </GlassCard>
@@ -1914,11 +2022,11 @@ export default function PerfilScreen() {
             <GlassCard
               radius={16}
               isDark={isDark}
-              surfaceColor={theme.surface}
+              surfaceColor={effectiveTheme.surface}
               intensity={28}
               contentStyle={styles.emptyInner}
             >
-              <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12.5) }]}>
+              <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12.5) }]}>
                 {t.profile.emptyMessages}
               </Text>
             </GlassCard>
@@ -1930,35 +2038,35 @@ export default function PerfilScreen() {
                   key={p.id}
                   radius={18}
                   isDark={isDark}
-                  surfaceColor={theme.surface}
+                  surfaceColor={effectiveTheme.surface}
                   intensity={28}
                   contentStyle={{ padding: scSpace(15), gap: 8 }}
                 >
                   <View style={styles.rowBetween}>
                     <Text
                       style={{
-                        color: theme.textSoft,
+                        color: effectiveTheme.textSoft,
                         fontSize: scFont(11.5),
                         fontWeight: '800',
                       }}
                     >
                       {t.categories[p.category]}
                     </Text>
-                    <Text style={[styles.meta, { color: theme.textMuted, fontSize: scFont(12) }]}>
+                    <Text style={[styles.meta, { color: effectiveTheme.textMuted, fontSize: scFont(12) }]}>
                       {formatDateEs(p.createdAt, language)}
                     </Text>
                   </View>
-                  <Text style={[styles.bio, { color: theme.textSoft, fontSize: scFont(13) }]}>
+                  <Text style={[styles.bio, { color: effectiveTheme.textSoft, fontSize: scFont(13) }]}>
                     {p.text}
                   </Text>
                   {p.isPrivateForPastors ? (
-                    <Text style={[styles.meta, { color: theme.primary, fontSize: scFont(12) }]}>
+                    <Text style={[styles.meta, { color: effectiveTheme.primary, fontSize: scFont(12) }]}>
                       {t.profile.privateNote}
                       {pMeta?.attended ? ` · ${eCopy.attended}` : ''}
                     </Text>
                   ) : null}
                   {pMeta?.note ? (
-                    <Text style={[styles.meta, { color: theme.textSoft, fontSize: scFont(12) }]}>
+                    <Text style={[styles.meta, { color: effectiveTheme.textSoft, fontSize: scFont(12) }]}>
                       Pastores: {pMeta.note}
                     </Text>
                   ) : null}
@@ -1968,6 +2076,14 @@ export default function PerfilScreen() {
           )
         ) : null}
       </ScrollView>
+
+      <CustomThemePicker
+        visible={customPickerOpen}
+        initialBase={customTheme.base}
+        initialSecondary={customTheme.secondary}
+        onClose={() => setCustomPickerOpen(false)}
+        onApply={handleApplyCustomTheme}
+      />
 
       {/* Modal flotante de vidrio: editar perfil */}
       <Modal
@@ -1982,16 +2098,16 @@ export default function PerfilScreen() {
         >
           <GlassSheet
             isDark={isDark}
-            surfaceColor={theme.surface}
-            borderColor={withAlpha(theme.borderStrong, 0.9)}
+            surfaceColor={effectiveTheme.surface}
+            borderColor={withAlpha(effectiveTheme.borderStrong, 0.9)}
             bottomOffset={Math.max(insets.bottom, 16)}
           >
             <View style={styles.rowBetween}>
-              <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(16) }]}>
+              <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(16) }]}>
                 {t.profile.editTitle}
               </Text>
               <Pressable onPress={() => setEditOpen(false)}>
-                <Ionicons name="close" size={22} color={theme.textMuted} />
+                <Ionicons name="close" size={22} color={effectiveTheme.textMuted} />
               </Pressable>
             </View>
 
@@ -2003,27 +2119,27 @@ export default function PerfilScreen() {
                     uri={editAvatarUri}
                     size={76}
                     accentColor={editAccent}
-                    ringColor={theme.borderStrong}
+                    ringColor={effectiveTheme.borderStrong}
                   />
                   <View
                     style={[
                       styles.cameraBadge,
-                      { backgroundColor: theme.primary, borderColor: theme.surface },
+                      { backgroundColor: effectiveTheme.primary, borderColor: effectiveTheme.surface },
                     ]}
                   >
-                    <Ionicons name="camera" size={14} color={theme.primaryText} />
+                    <Ionicons name="camera" size={14} color={effectiveTheme.primaryText} />
                   </View>
                 </View>
               </ScalePressable>
               <View style={styles.photoActionsRow}>
                 <Pressable onPress={handlePickEditPhoto}>
-                  <Text style={[styles.photoLink, { color: theme.primary, fontSize: scFont(12.5) }]}>
+                  <Text style={[styles.photoLink, { color: effectiveTheme.primary, fontSize: scFont(12.5) }]}>
                     {t.profile.changePhoto}
                   </Text>
                 </Pressable>
                 {editAvatarUri ? (
                   <Pressable onPress={() => setEditAvatarUri(null)}>
-                    <Text style={[styles.photoLink, { color: theme.textMuted, fontSize: scFont(12.5) }]}>
+                    <Text style={[styles.photoLink, { color: effectiveTheme.textMuted, fontSize: scFont(12.5) }]}>
                       {t.profile.removePhoto}
                     </Text>
                   </Pressable>
@@ -2035,13 +2151,13 @@ export default function PerfilScreen() {
               value={editName}
               onChangeText={setEditName}
               placeholder={t.profile.namePlaceholder}
-              placeholderTextColor={theme.textMuted}
+              placeholderTextColor={effectiveTheme.textMuted}
               style={[
                 styles.input,
                 {
                   backgroundColor: glassControlBg,
                   borderColor: glassControlBorder,
-                  color: theme.text,
+                  color: effectiveTheme.text,
                   fontSize: scFont(14),
                 },
               ]}
@@ -2052,13 +2168,13 @@ export default function PerfilScreen() {
               autoCapitalize="none"
               autoCorrect={false}
               placeholder={t.profile.usernamePlaceholder}
-              placeholderTextColor={theme.textMuted}
+              placeholderTextColor={effectiveTheme.textMuted}
               style={[
                 styles.input,
                 {
                   backgroundColor: glassControlBg,
                   borderColor: glassControlBorder,
-                  color: theme.text,
+                  color: effectiveTheme.text,
                   fontSize: scFont(14),
                 },
               ]}
@@ -2068,19 +2184,19 @@ export default function PerfilScreen() {
               onChangeText={setEditBio}
               maxLength={140}
               placeholder={t.profile.bioPlaceholder}
-              placeholderTextColor={theme.textMuted}
+              placeholderTextColor={effectiveTheme.textMuted}
               style={[
                 styles.input,
                 {
                   backgroundColor: glassControlBg,
                   borderColor: glassControlBorder,
-                  color: theme.text,
+                  color: effectiveTheme.text,
                   fontSize: scFont(14),
                 },
               ]}
             />
 
-            <Text style={[styles.meta, { color: theme.textMuted }]}>{t.profile.profileColor}</Text>
+            <Text style={[styles.meta, { color: effectiveTheme.textMuted }]}>{t.profile.profileColor}</Text>
             <View style={styles.swatchRow}>
               {ACCENT_OPTIONS.map((hex) => {
                 const selected = editAccent.toLowerCase() === hex.toLowerCase();
@@ -2093,7 +2209,7 @@ export default function PerfilScreen() {
                       {
                         backgroundColor: hex,
                         borderWidth: selected ? 2.5 : 1,
-                        borderColor: selected ? theme.text : withAlpha(theme.borderStrong, 0.7),
+                        borderColor: selected ? effectiveTheme.text : withAlpha(effectiveTheme.borderStrong, 0.7),
                       },
                     ]}
                   />
@@ -2102,10 +2218,10 @@ export default function PerfilScreen() {
             </View>
 
             <ScalePressable
-              style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+              style={[styles.primaryBtn, { backgroundColor: effectiveTheme.primary }]}
               onPress={saveEdit}
             >
-              <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
+              <Text style={[styles.primaryBtnText, { color: effectiveTheme.primaryText }]}>
                 {t.profile.saveChanges}
               </Text>
             </ScalePressable>
@@ -2126,18 +2242,18 @@ export default function PerfilScreen() {
         >
           <GlassSheet
             isDark={isDark}
-            surfaceColor={theme.surface}
-            borderColor={withAlpha(theme.borderStrong, 0.9)}
+            surfaceColor={effectiveTheme.surface}
+            borderColor={withAlpha(effectiveTheme.borderStrong, 0.9)}
             bottomOffset={Math.max(insets.bottom, 16)}
           >
             <View style={styles.rowBetween}>
-              <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(16) }]}>
+              <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(16) }]}>
                 {codeTarget === 'pastor'
                   ? eCopy.codeModalTitlePastor
                   : eCopy.codeModalTitleMod}
               </Text>
               <Pressable onPress={() => setCodeTarget(null)}>
-                <Ionicons name="close" size={22} color={theme.textMuted} />
+                <Ionicons name="close" size={22} color={effectiveTheme.textMuted} />
               </Pressable>
             </View>
 
@@ -2148,23 +2264,23 @@ export default function PerfilScreen() {
               autoCapitalize="characters"
               autoCorrect={false}
               placeholder={eCopy.codePh}
-              placeholderTextColor={theme.textMuted}
+              placeholderTextColor={effectiveTheme.textMuted}
               style={[
                 styles.input,
                 {
                   backgroundColor: glassControlBg,
                   borderColor: glassControlBorder,
-                  color: theme.text,
+                  color: effectiveTheme.text,
                   fontSize: scFont(14),
                 },
               ]}
             />
 
             <ScalePressable
-              style={[styles.primaryBtn, { backgroundColor: theme.primary }]}
+              style={[styles.primaryBtn, { backgroundColor: effectiveTheme.primary }]}
               onPress={handleUnlockStaff}
             >
-              <Text style={[styles.primaryBtnText, { color: theme.primaryText }]}>
+              <Text style={[styles.primaryBtnText, { color: effectiveTheme.primaryText }]}>
                 {eCopy.unlockBtn}
               </Text>
             </ScalePressable>
@@ -2178,16 +2294,16 @@ export default function PerfilScreen() {
         animationType="slide"
         onRequestClose={() => setModModalOpen(false)}
       >
-        <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bg }]}>
+        <SafeAreaView style={[styles.safeArea, { backgroundColor: effectiveTheme.bg }]}>
           <GlassAmbientOrbs
-            primary={theme.primary}
-            secondary={theme.secondary}
-            glow={theme.accentGlow}
+            primary={effectiveTheme.primary}
+            secondary={effectiveTheme.secondary}
+            glow={effectiveTheme.accentGlow}
           />
           <View
             style={[
               styles.modalHeader,
-              { borderBottomColor: withAlpha(theme.border, 0.8) },
+              { borderBottomColor: withAlpha(effectiveTheme.border, 0.8) },
             ]}
           >
             <BlurView
@@ -2198,14 +2314,14 @@ export default function PerfilScreen() {
             <View
               style={[
                 StyleSheet.absoluteFill,
-                { backgroundColor: withAlpha(theme.surface, isDark ? 0.62 : 0.84) },
+                { backgroundColor: withAlpha(effectiveTheme.surface, isDark ? 0.62 : 0.84) },
               ]}
             />
-            <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(17) }]}>
+            <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(17) }]}>
               {eCopy.modMode}
             </Text>
             <Pressable onPress={() => setModModalOpen(false)}>
-              <Ionicons name="close" size={24} color={theme.text} />
+              <Ionicons name="close" size={24} color={effectiveTheme.text} />
             </Pressable>
           </View>
 
@@ -2213,21 +2329,21 @@ export default function PerfilScreen() {
             <GlassCard
               radius={14}
               isDark={isDark}
-              surfaceColor={theme.surface}
+              surfaceColor={effectiveTheme.surface}
               intensity={28}
               contentStyle={styles.segmentInner}
             >
               <Pressable
                 style={[
                   styles.segmentBtn,
-                  modTab === 'reportados' && { backgroundColor: theme.primary },
+                  modTab === 'reportados' && { backgroundColor: effectiveTheme.primary },
                 ]}
                 onPress={() => setModTab('reportados')}
               >
                 <Text
                   style={[
                     styles.segmentText,
-                    { color: modTab === 'reportados' ? theme.primaryText : theme.textMuted },
+                    { color: modTab === 'reportados' ? effectiveTheme.primaryText : effectiveTheme.textMuted },
                   ]}
                 >
                   {eCopy.reportedTab} ({reportedCommunityPosts.length})
@@ -2236,14 +2352,14 @@ export default function PerfilScreen() {
               <Pressable
                 style={[
                   styles.segmentBtn,
-                  modTab === 'publicos' && { backgroundColor: theme.primary },
+                  modTab === 'publicos' && { backgroundColor: effectiveTheme.primary },
                 ]}
                 onPress={() => setModTab('publicos')}
               >
                 <Text
                   style={[
                     styles.segmentText,
-                    { color: modTab === 'publicos' ? theme.primaryText : theme.textMuted },
+                    { color: modTab === 'publicos' ? effectiveTheme.primaryText : effectiveTheme.textMuted },
                   ]}
                 >
                   {eCopy.allPublicTab} ({publicCommunityPosts.length})
@@ -2257,11 +2373,11 @@ export default function PerfilScreen() {
                 <GlassCard
                   radius={16}
                   isDark={isDark}
-                  surfaceColor={theme.surface}
+                  surfaceColor={effectiveTheme.surface}
                   intensity={28}
                   contentStyle={styles.emptyInner}
                 >
-                  <Text style={[styles.meta, { color: theme.textMuted }]}>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted }]}>
                     {modTab === 'reportados' ? eCopy.noReports : eCopy.noPublic}
                   </Text>
                 </GlassCard>
@@ -2272,19 +2388,19 @@ export default function PerfilScreen() {
                       key={post.id}
                       radius={18}
                       isDark={isDark}
-                      surfaceColor={theme.surface}
+                      surfaceColor={effectiveTheme.surface}
                       intensity={28}
                       contentStyle={{ padding: 15, gap: 10 }}
                     >
                       <View style={styles.rowBetween}>
-                        <Text style={[styles.rowTitle, { color: theme.text }]}>
+                        <Text style={[styles.rowTitle, { color: effectiveTheme.text }]}>
                           {post.isAnonymous ? 'Anónimo' : `@${post.authorUsername}`}
                         </Text>
-                        <Text style={[styles.meta, { color: theme.textMuted }]}>
+                        <Text style={[styles.meta, { color: effectiveTheme.textMuted }]}>
                           {formatDateEs(post.createdAt, language)}
                         </Text>
                       </View>
-                      <Text style={[styles.bio, { color: theme.textSoft }]}>{post.text}</Text>
+                      <Text style={[styles.bio, { color: effectiveTheme.textSoft }]}>{post.text}</Text>
                       {post.reportedByUserIds.length > 0 ? (
                         <Text style={{ color: dangerColor, fontSize: 12, fontWeight: '700' }}>
                           Reportes: {post.reportedByUserIds.length}
@@ -2303,7 +2419,7 @@ export default function PerfilScreen() {
                             ]}
                             onPress={() => dismissPostReports(post.id)}
                           >
-                            <Text style={[styles.testBtnText, { color: theme.text }]}>
+                            <Text style={[styles.testBtnText, { color: effectiveTheme.text }]}>
                               {eCopy.dismissReport}
                             </Text>
                           </ScalePressable>
@@ -2348,16 +2464,16 @@ export default function PerfilScreen() {
         animationType="slide"
         onRequestClose={() => setPastorModalOpen(false)}
       >
-        <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.bg }]}>
+        <SafeAreaView style={[styles.safeArea, { backgroundColor: effectiveTheme.bg }]}>
           <GlassAmbientOrbs
-            primary={theme.primary}
-            secondary={theme.secondary}
-            glow={theme.accentGlow}
+            primary={effectiveTheme.primary}
+            secondary={effectiveTheme.secondary}
+            glow={effectiveTheme.accentGlow}
           />
           <View
             style={[
               styles.modalHeader,
-              { borderBottomColor: withAlpha(theme.border, 0.8) },
+              { borderBottomColor: withAlpha(effectiveTheme.border, 0.8) },
             ]}
           >
             <BlurView
@@ -2368,14 +2484,14 @@ export default function PerfilScreen() {
             <View
               style={[
                 StyleSheet.absoluteFill,
-                { backgroundColor: withAlpha(theme.surface, isDark ? 0.62 : 0.84) },
+                { backgroundColor: withAlpha(effectiveTheme.surface, isDark ? 0.62 : 0.84) },
               ]}
             />
-            <Text style={[styles.cardTitle, { color: theme.text, fontSize: scFont(17) }]}>
+            <Text style={[styles.cardTitle, { color: effectiveTheme.text, fontSize: scFont(17) }]}>
               {eCopy.pastorMode}
             </Text>
             <Pressable onPress={() => setPastorModalOpen(false)}>
-              <Ionicons name="close" size={24} color={theme.text} />
+              <Ionicons name="close" size={24} color={effectiveTheme.text} />
             </Pressable>
           </View>
 
@@ -2391,11 +2507,11 @@ export default function PerfilScreen() {
                 <GlassCard
                   radius={16}
                   isDark={isDark}
-                  surfaceColor={theme.surface}
+                  surfaceColor={effectiveTheme.surface}
                   intensity={28}
                   contentStyle={styles.emptyInner}
                 >
-                  <Text style={[styles.meta, { color: theme.textMuted }]}>{eCopy.noPrivate}</Text>
+                  <Text style={[styles.meta, { color: effectiveTheme.textMuted }]}>{eCopy.noPrivate}</Text>
                 </GlassCard>
               ) : (
                 privatePastorPosts.map((post) => {
@@ -2407,15 +2523,15 @@ export default function PerfilScreen() {
                       key={post.id}
                       radius={18}
                       isDark={isDark}
-                      surfaceColor={theme.surface}
+                      surfaceColor={effectiveTheme.surface}
                       borderColor={
-                        attended ? theme.borderStrong : withAlpha(theme.primary, 0.65)
+                        attended ? effectiveTheme.borderStrong : withAlpha(effectiveTheme.primary, 0.65)
                       }
                       intensity={30}
                       contentStyle={{ padding: 15, gap: 10 }}
                     >
                       <View style={styles.rowBetween}>
-                        <Text style={[styles.rowTitle, { color: theme.text }]}>
+                        <Text style={[styles.rowTitle, { color: effectiveTheme.text }]}>
                           {post.isAnonymous
                             ? 'Anónimo'
                             : `${post.authorName} (@${post.authorUsername})`}
@@ -2424,18 +2540,18 @@ export default function PerfilScreen() {
                           style={{
                             fontSize: 11.5,
                             fontWeight: '800',
-                            color: attended ? theme.textMuted : theme.primary,
+                            color: attended ? effectiveTheme.textMuted : effectiveTheme.primary,
                           }}
                         >
                           {attended ? eCopy.attended : eCopy.pending}
                         </Text>
                       </View>
 
-                      <Text style={[styles.meta, { color: theme.textMuted }]}>
+                      <Text style={[styles.meta, { color: effectiveTheme.textMuted }]}>
                         {t.categories[post.category]} · {formatDateEs(post.createdAt, language)}
                       </Text>
 
-                      <Text style={[styles.bio, { color: theme.textSoft }]}>{post.text}</Text>
+                      <Text style={[styles.bio, { color: effectiveTheme.textSoft }]}>{post.text}</Text>
 
                       <TextInput
                         value={draft}
@@ -2444,13 +2560,13 @@ export default function PerfilScreen() {
                         }
                         multiline
                         placeholder={eCopy.pastorNotePh}
-                        placeholderTextColor={theme.textMuted}
+                        placeholderTextColor={effectiveTheme.textMuted}
                         style={[
                           styles.input,
                           {
                             backgroundColor: glassControlBg,
                             borderColor: glassControlBorder,
-                            color: theme.text,
+                            color: effectiveTheme.text,
                             minHeight: 62,
                             textAlignVertical: 'top',
                           },
@@ -2472,7 +2588,7 @@ export default function PerfilScreen() {
                             Alert.alert(eCopy.pastorMode, 'Nota guardada.');
                           }}
                         >
-                          <Text style={[styles.testBtnText, { color: theme.text }]}>
+                          <Text style={[styles.testBtnText, { color: effectiveTheme.text }]}>
                             {eCopy.saveNote}
                           </Text>
                         </ScalePressable>
@@ -2481,7 +2597,7 @@ export default function PerfilScreen() {
                             styles.primaryBtn,
                             {
                               flex: 1,
-                              backgroundColor: attended ? glassControlBg : theme.primary,
+                              backgroundColor: attended ? glassControlBg : effectiveTheme.primary,
                               borderWidth: attended ? 1 : 0,
                               borderColor: glassControlBorder,
                             },
@@ -2491,7 +2607,7 @@ export default function PerfilScreen() {
                           <Text
                             style={[
                               styles.testBtnText,
-                              { color: attended ? theme.text : theme.primaryText },
+                              { color: attended ? effectiveTheme.text : effectiveTheme.primaryText },
                             ]}
                           >
                             {attended ? eCopy.reopen : eCopy.markAttended}
@@ -2581,6 +2697,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   langChipText: { fontWeight: '700' },
+  customThemeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  customThemeBtnText: { fontWeight: '800' },
   themesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',

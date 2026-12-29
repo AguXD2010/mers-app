@@ -424,6 +424,84 @@ const COPY: Record<
   },
 };
 
+const EASTER_EGG_COPY: Record<
+  LanguageCode,
+  {
+    eyebrow: string;
+    title: string;
+    verseRef: string;
+    verseText: string;
+    legacyLabel: string;
+    fatherQuote: string;
+    thanksLabel: string;
+    thanksBody: string;
+    closing: string;
+    credit: string;
+    close: string;
+  }
+> = {
+  es: {
+    eyebrow: 'Agradecimientos especiales',
+    title: 'Lo que se queda',
+    verseRef: 'Mateo 7:7',
+    verseText: '“Buscad, y hallaréis.”',
+    legacyLabel: 'Palabra de Genaro Quinteros',
+    fatherQuote:
+      '“En el Libro Santo se busca la vida y el propósito; ese es el legado que permanece.”',
+    thanksLabel: 'Gracias',
+    thanksBody:
+      'Él me enseñó a mirar con calma, a volver a lo esencial y a sostener lo que importa cuando todo cambia.',
+    closing: 'Con gratitud que no se apaga.',
+    credit: 'Agustín Q. (Piru) · Desarrollador',
+    close: 'Cerrar',
+  },
+  en: {
+    eyebrow: 'Special thanks',
+    title: 'What stays',
+    verseRef: 'Matthew 7:7',
+    verseText: '“Ask, and it will be given to you.”',
+    legacyLabel: 'Words from Genaro Quinteros',
+    fatherQuote:
+      '“In the Holy Book you seek life and purpose; that is the legacy that lasts.”',
+    thanksLabel: 'Thanks',
+    thanksBody:
+      'He taught me to look with steadiness, return to what is essential, and hold onto what matters when everything shifts.',
+    closing: 'With a gratitude that does not fade.',
+    credit: 'Agustín Q. (Piru) · Developer',
+    close: 'Close',
+  },
+  pt: {
+    eyebrow: 'Agradecimentos especiais',
+    title: 'O que permanece',
+    verseRef: 'Mateus 7:7',
+    verseText: '“Buscai e achareis.”',
+    legacyLabel: 'Palavra de Genaro Quinteros',
+    fatherQuote:
+      '“No Livro Santo se busca a vida e o propósito; esse é o legado que permanece.”',
+    thanksLabel: 'Obrigado',
+    thanksBody:
+      'Ele me ensinou a olhar com calma, voltar ao essencial e sustentar o que importa quando tudo muda.',
+    closing: 'Com gratidão que não se apaga.',
+    credit: 'Agustín Q. (Piru) · Desenvolvedor',
+    close: 'Fechar',
+  },
+  fr: {
+    eyebrow: 'Remerciements particuliers',
+    title: 'Ce qui demeure',
+    verseRef: 'Matthieu 7:7',
+    verseText: '“Cherchez et vous trouverez.”',
+    legacyLabel: 'Parole de Genaro Quinteros',
+    fatherQuote:
+      '“Dans le Livre Saint on cherche la vie et le sens ; c’est l’héritage qui demeure.”',
+    thanksLabel: 'Merci',
+    thanksBody:
+      'Il m’a appris à regarder avec calme, à revenir à l’essentiel et à garder ce qui compte quand tout change.',
+    closing: 'Avec une gratitude qui ne s’éteint pas.',
+    credit: 'Agustín Q. (Piru) · Développeur',
+    close: 'Fermer',
+  },
+};
+
 const CARD_THEMES: Array<{
   id: string;
   colors: [string, string, string];
@@ -466,6 +544,7 @@ export default function BibleScreen() {
   const isDark = isDarkColor(theme.bg);
   const bottomClearance = getFloatingTabClearance(insets.bottom, scSpace);
   const c = COPY[language];
+  const eggCopy = EASTER_EGG_COPY[language];
 
   const {
     state: userState,
@@ -498,6 +577,9 @@ export default function BibleScreen() {
   const [selectedNums, setSelectedNums] = useState<number[]>([]);
   const [focusVerse, setFocusVerse] = useState<number | null>(null);
   const [focusMode, setFocusMode] = useState(false);
+  const [easterEggOpen, setEasterEggOpen] = useState(false);
+  const chapterTapCountRef = useRef(0);
+  const chapterTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerTestament, setPickerTestament] = useState<'AT' | 'NT'>('NT');
@@ -550,8 +632,31 @@ export default function BibleScreen() {
       if (scrollTimerRef.current) {
         clearTimeout(scrollTimerRef.current);
       }
+      if (chapterTapTimerRef.current) {
+        clearTimeout(chapterTapTimerRef.current);
+      }
     };
   }, []);
+
+  const handleChapterTapEasterEgg = useCallback(() => {
+    if (bookId === 'MAT' && chapter === 7) {
+      chapterTapCountRef.current += 1;
+      if (chapterTapTimerRef.current) {
+        clearTimeout(chapterTapTimerRef.current);
+      }
+      if (chapterTapCountRef.current >= 7) {
+        chapterTapCountRef.current = 0;
+        setEasterEggOpen(true);
+        return;
+      }
+      chapterTapTimerRef.current = setTimeout(() => {
+        chapterTapCountRef.current = 0;
+      }, 1800);
+    } else {
+      chapterTapCountRef.current = 0;
+    }
+    setBookInfoOpen(true);
+  }, [bookId, chapter]);
 
   const scrollToVerse = useCallback((targetVerse: number) => {
     if (scrollTimerRef.current) {
@@ -938,7 +1043,8 @@ export default function BibleScreen() {
     !noteModalOpen &&
     !compareModalOpen &&
     !cardModalOpen &&
-    !bookInfoOpen;
+    !bookInfoOpen &&
+    !easterEggOpen;
 
   const screenTree = (
     <SafeAreaView
@@ -1152,18 +1258,20 @@ export default function BibleScreen() {
                 color={withAlpha(theme.primary, 0.85)}
               />
             </Pressable>
-            <Text
-              style={[
-                styles.chapterBigNum,
-                {
-                  color: theme.text,
-                  fontSize: chapterBigNumSize,
-                  lineHeight: chapterBigNumLineHeight,
-                },
-              ]}
-            >
-              {chapter}
-            </Text>
+            <Pressable onPress={handleChapterTapEasterEgg} hitSlop={8}>
+              <Text
+                style={[
+                  styles.chapterBigNum,
+                  {
+                    color: theme.text,
+                    fontSize: chapterBigNumSize,
+                    lineHeight: chapterBigNumLineHeight,
+                  },
+                ]}
+              >
+                {chapter}
+              </Text>
+            </Pressable>
             <View style={styles.chapterMetaRow}>
               <Text style={{ color: theme.textMuted, fontSize: scFont(12) }}>
                 {currentVersion.name}
@@ -1526,6 +1634,114 @@ export default function BibleScreen() {
           </GlassCard>
         </View>
       ) : null}
+
+      {/* Easter Egg Modal: Mateo 7:7 */}
+      <Modal
+        visible={easterEggOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEasterEggOpen(false)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setEasterEggOpen(false)}>
+          <Pressable onPress={() => undefined}>
+            <GlassSheet
+              isDark={isDark}
+              surfaceColor={theme.surface}
+              borderColor={withAlpha(theme.primary, 0.55)}
+              bottomOffset={Math.max(insets.bottom, 16)}
+            >
+              <View style={{ gap: 12 }}>
+                <View style={styles.rowBetween}>
+                  <Text
+                    style={{
+                      color: theme.primary,
+                      fontSize: scFont(11),
+                      fontWeight: '800',
+                      letterSpacing: 1.1,
+                    }}
+                  >
+                    {eggCopy.eyebrow.toUpperCase()}
+                  </Text>
+                  <View style={[styles.cacheTag, { backgroundColor: theme.secondarySoft }]}>
+                    <Text style={{ color: theme.secondary, fontSize: scFont(10.5), fontWeight: '700' }}>
+                      {eggCopy.verseRef}
+                    </Text>
+                  </View>
+                </View>
+
+                <Text style={[styles.sheetTitle, { color: theme.text, fontSize: scFont(20) }]}>
+                  {eggCopy.title}
+                </Text>
+
+                <Text
+                  style={{
+                    color: theme.primary,
+                    fontSize: scFont(15),
+                    fontStyle: 'italic',
+                    fontWeight: '700',
+                  }}
+                >
+                  {eggCopy.verseText}
+                </Text>
+
+                <View
+                  style={[
+                    styles.resultCard,
+                    { backgroundColor: glassControlBg, borderColor: glassControlBorder },
+                  ]}
+                >
+                  <Text style={{ color: theme.textMuted, fontSize: scFont(11), fontWeight: '700' }}>
+                    {eggCopy.legacyLabel}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: scFont(14),
+                      lineHeight: Math.round(scFont(21)),
+                      fontStyle: 'italic',
+                    }}
+                  >
+                    {eggCopy.fatherQuote}
+                  </Text>
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  <Text style={{ color: theme.textSoft, fontSize: scFont(12), fontWeight: '800' }}>
+                    {eggCopy.thanksLabel}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: scFont(13.5),
+                      lineHeight: Math.round(scFont(20)),
+                    }}
+                  >
+                    {eggCopy.thanksBody}
+                  </Text>
+                </View>
+
+                <View style={{ gap: 2, paddingTop: 4 }}>
+                  <Text style={{ color: theme.textSoft, fontSize: scFont(13), fontWeight: '700' }}>
+                    {eggCopy.closing}
+                  </Text>
+                  <Text style={{ color: theme.textMuted, fontSize: scFont(11.5) }}>
+                    {eggCopy.credit}
+                  </Text>
+                </View>
+
+                <ScalePressable
+                  onPress={() => setEasterEggOpen(false)}
+                  style={[styles.primaryBtn, { backgroundColor: theme.primary, marginTop: 4 }]}
+                >
+                  <Text style={{ color: theme.primaryText, fontWeight: '800', fontSize: scFont(13.5) }}>
+                    {eggCopy.close}
+                  </Text>
+                </ScalePressable>
+              </View>
+            </GlassSheet>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal
         visible={pickerOpen}

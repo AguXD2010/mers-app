@@ -1,9 +1,20 @@
 import { Ionicons } from "@expo/vector-icons";
 import React, { useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Image,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useMers } from "../context/MersContext";
 import type { BroadcastPost } from "../data/mersData";
 import type { LanguageCode } from "../i18n/translations";
+import {
+  pickBroadcastImage,
+  uploadBroadcastImage,
+} from "../services/communityMediaService";
 import { GlassCard, ScalePressable, isDarkColor, withAlpha } from "./MersMotion";
 
 export type StaffRole = "moderator" | "pastor" | "admin";
@@ -90,6 +101,8 @@ const COPY: Record<
     audiencePastors: string;
     titlePlaceholder: string;
     bodyPlaceholder: string;
+    addPhotoBtn: string;
+    removePhotoBtn: string;
     publishBtn: string;
     sentFeedback: string;
   }
@@ -102,6 +115,8 @@ const COPY: Record<
     audiencePastors: "Solo pastores",
     titlePlaceholder: "Título breve del aviso",
     bodyPlaceholder: "Escribe el mensaje para la comunidad...",
+    addPhotoBtn: "Agregar foto",
+    removePhotoBtn: "Quitar foto",
     publishBtn: "Publicar en difusión",
     sentFeedback: "Aviso enviado",
   },
@@ -113,6 +128,8 @@ const COPY: Record<
     audiencePastors: "Pastors only",
     titlePlaceholder: "Short notice title",
     bodyPlaceholder: "Write the message for the community...",
+    addPhotoBtn: "Add photo",
+    removePhotoBtn: "Remove photo",
     publishBtn: "Publish broadcast",
     sentFeedback: "Notice sent",
   },
@@ -124,6 +141,8 @@ const COPY: Record<
     audiencePastors: "Apenas pastores",
     titlePlaceholder: "Título curto do aviso",
     bodyPlaceholder: "Escreva a mensagem para a comunidade...",
+    addPhotoBtn: "Adicionar foto",
+    removePhotoBtn: "Remover foto",
     publishBtn: "Publicar aviso",
     sentFeedback: "Aviso enviado",
   },
@@ -135,6 +154,8 @@ const COPY: Record<
     audiencePastors: "Pasteurs uniquement",
     titlePlaceholder: "Titre court de l'avis",
     bodyPlaceholder: "Écrivez le message pour la communauté...",
+    addPhotoBtn: "Ajouter une photo",
+    removePhotoBtn: "Retirer la photo",
     publishBtn: "Publier l'annonce",
     sentFeedback: "Avis envoyé",
   },
@@ -158,6 +179,7 @@ export interface BroadcastSubmitPayload {
   tag: BroadcastPost["tag"];
   title: string;
   body: string;
+  imageUrl?: string;
   authorRole: StaffRole;
   isPastorsOnly: boolean;
 }
@@ -189,6 +211,7 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
   const [isPastorsOnly, setIsPastorsOnly] = useState(false);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState(false);
 
@@ -196,6 +219,12 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
 
   const glassControlBg = withAlpha(theme.surfaceAlt, isDark ? 0.54 : 0.72);
   const glassControlBorder = withAlpha(isDark ? "#FFFFFF" : "#18181B", 0.14);
+
+  const handlePickPhoto = async () => {
+    if (submitting) return;
+    const uri = await pickBroadcastImage();
+    if (uri) setPhotoUri(uri);
+  };
 
   const handleSubmit = async () => {
     const cleanTitle = title.trim();
@@ -207,17 +236,25 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
 
     setSubmitting(true);
     try {
+      let imageUrl: string | undefined;
+      if (photoUri) {
+        const uploadedUrl = await uploadBroadcastImage(photoUri);
+        imageUrl = uploadedUrl ?? photoUri;
+      }
+
       const ok = await onPublish({
         topic,
         tag: selectedMeta.tag,
         title: cleanTitle || selectedMeta.labels[language] || "Aviso",
         body: cleanBody,
+        imageUrl,
         authorRole,
         isPastorsOnly,
       });
       if (ok) {
         setTitle("");
         setBody("");
+        setPhotoUri(null);
         setIsPastorsOnly(false);
         setSent(true);
         setTimeout(() => setSent(false), 1800);
@@ -415,6 +452,61 @@ export function BroadcastComposerCard({ onPublish }: BroadcastComposerCardProps)
         ]}
       />
 
+      {photoUri ? (
+        <View style={styles.photoPreviewWrap}>
+          <Image source={{ uri: photoUri }} style={styles.photoPreview} />
+        </View>
+      ) : null}
+
+      <View style={styles.photoActionsRow}>
+        <ScalePressable
+          onPress={handlePickPhoto}
+          disabled={submitting}
+          style={[
+            styles.photoBtn,
+            {
+              backgroundColor: glassControlBg,
+              borderColor: glassControlBorder,
+              flex: 1,
+            },
+          ]}
+        >
+          <Ionicons name="image-outline" size={16} color={theme.gold} />
+          <Text
+            style={[
+              styles.chipText,
+              { color: theme.text, fontSize: scFont(12.5) },
+            ]}
+          >
+            {c.addPhotoBtn}
+          </Text>
+        </ScalePressable>
+
+        {photoUri ? (
+          <ScalePressable
+            onPress={() => setPhotoUri(null)}
+            disabled={submitting}
+            style={[
+              styles.photoBtn,
+              {
+                backgroundColor: withAlpha("#EF4444", 0.14),
+                borderColor: withAlpha("#EF4444", 0.35),
+              },
+            ]}
+          >
+            <Ionicons name="trash-outline" size={16} color="#EF4444" />
+            <Text
+              style={[
+                styles.chipText,
+                { color: "#EF4444", fontSize: scFont(12.5) },
+              ]}
+            >
+              {c.removePhotoBtn}
+            </Text>
+          </ScalePressable>
+        ) : null}
+      </View>
+
       <ScalePressable
         onPress={handleSubmit}
         disabled={!body.trim() || submitting}
@@ -496,6 +588,29 @@ const styles = StyleSheet.create({
   textArea: {
     minHeight: 82,
     textAlignVertical: "top",
+  },
+  photoPreviewWrap: {
+    borderRadius: 12,
+    overflow: "hidden",
+    aspectRatio: 16 / 9,
+  },
+  photoPreview: {
+    width: "100%",
+    height: "100%",
+  },
+  photoActionsRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  photoBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
   },
   submitBtn: {
     flexDirection: "row",

@@ -76,6 +76,7 @@ async function notifyAdminCommunityEvent(title: string, body: string) {
     // Silencioso si el dispositivo no otorgó permisos
   }
 }
+
 const CATEGORIES: CommunityCategory[] = [
   "peticion",
   "agradecimiento",
@@ -125,6 +126,7 @@ export default function ComunidadScreen() {
   const [filter, setFilter] = useState<Filter>("all");
   const [composerOpen, setComposerOpen] = useState(false);
   const [category, setCategory] = useState<CommunityCategory>("peticion");
+  const [authorName, setAuthorName] = useState("");
   const [draftText, setDraftText] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isPrivateForPastors, setIsPrivateForPastors] = useState(false);
@@ -226,11 +228,13 @@ export default function ComunidadScreen() {
   };
 
   const handlePublish = () => {
+    const trimmedName = authorName.trim();
     const postPayload = {
       category,
       text: draftText,
       isAnonymous,
       isPrivateForPastors,
+      authorName: isAnonymous ? undefined : trimmedName || undefined,
       countryCode: activeCountry.code,
       countryName: activeCountry.names[language],
       countryFlag: activeCountry.flag,
@@ -248,6 +252,7 @@ export default function ComunidadScreen() {
       });
       return;
     }
+    setAuthorName("");
     setDraftText("");
     setIsAnonymous(false);
     setIsPrivateForPastors(false);
@@ -1089,6 +1094,27 @@ export default function ComunidadScreen() {
                     />
                   </Pressable>
 
+                  {!isAnonymous ? (
+                    <TextInput
+                      value={authorName}
+                      onChangeText={setAuthorName}
+                      maxLength={40}
+                      placeholder="Tu nombre (opcional, ej. Agustín, Familia Pérez...)"
+                      placeholderTextColor={theme.textMuted}
+                      style={[
+                        styles.nameInput,
+                        {
+                          backgroundColor: glassControlBg,
+                          borderColor: withAlpha(theme.gold, 0.35),
+                          color: theme.text,
+                          paddingHorizontal: scSpace(12),
+                          paddingVertical: scSpace(10),
+                          fontSize: scFont(14),
+                        },
+                      ]}
+                    />
+                  ) : null}
+
                   <TextInput
                     value={draftText}
                     onChangeText={setDraftText}
@@ -1448,6 +1474,10 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  nameInput: {
+    borderRadius: 12,
+    borderWidth: 1,
   },
   textArea: {
     borderRadius: 12,

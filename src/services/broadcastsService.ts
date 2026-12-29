@@ -9,6 +9,7 @@ interface BroadcastRow {
   tag: string;
   title: string;
   body: string;
+  image_url?: string | null;
   published_at: string | null;
   likes: number | null;
   is_pastors_only: boolean | null;
@@ -32,6 +33,7 @@ function mapRowToBroadcast(row: BroadcastRow): BroadcastPost {
     publishedAt: validDate,
     likes: typeof row.likes === 'number' && Number.isFinite(row.likes) ? Math.max(0, row.likes) : 0,
     isPastorsOnly: Boolean(row.is_pastors_only),
+    imageUrl: row.image_url ?? undefined,
     localized: {
       es: localizedEntry,
       en: localizedEntry,
@@ -52,7 +54,7 @@ export async function fetchRemoteBroadcasts(
   try {
     const { data, error } = await supabase
       .from('broadcasts')
-      .select('id, tag, title, body, published_at, likes, is_pastors_only')
+      .select('id, tag, title, body, image_url, published_at, likes, is_pastors_only')
       .order('published_at', { ascending: false })
       .limit(safeLimit);
 
@@ -67,6 +69,7 @@ export async function createRemoteBroadcast(input: {
   tag: BroadcastPost['tag'];
   title: string;
   body: string;
+  imageUrl?: string;
   isPastorsOnly?: boolean;
 }): Promise<{ ok: boolean; post?: BroadcastPost; error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
@@ -84,15 +87,20 @@ export async function createRemoteBroadcast(input: {
   }
 
   try {
+    const insertPayload: Record<string, unknown> = {
+      tag: normalizeTag(input.tag),
+      title,
+      body,
+      is_pastors_only: Boolean(input.isPastorsOnly),
+    };
+    if (input.imageUrl) {
+      insertPayload.image_url = input.imageUrl;
+    }
+
     const { data, error } = await supabase
       .from('broadcasts')
-      .insert({
-        tag: normalizeTag(input.tag),
-        title,
-        body,
-        is_pastors_only: Boolean(input.isPastorsOnly),
-      })
-      .select('id, tag, title, body, published_at, likes, is_pastors_only')
+      .insert(insertPayload)
+      .select('id, tag, title, body, image_url, published_at, likes, is_pastors_only')
       .single();
 
     if (error || !data) {

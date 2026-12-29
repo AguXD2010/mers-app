@@ -2,7 +2,7 @@
 import { FontAwesome5, Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -46,6 +46,7 @@ import {
   getRvr1960ReadUrl,
 } from "../data/mersData";
 import { LANGUAGE_OPTIONS, type LanguageCode } from "../i18n/translations";
+import { getCachedBroadcastImage } from "../services/communityMediaService";
 import { useEsBibliaVerse } from "../services/esBibliaService";
 import {
   DAY_LABELS,
@@ -151,6 +152,99 @@ const VERSE_STATUS_COPY: Record<
   },
 };
 
+const EASTER_EGG_COPY: Record<
+  LanguageCode,
+  {
+    eyebrow: string;
+    title: string;
+    legacyLabel: string;
+    fatherQuote: string;
+    thanksLabel: string;
+    thanksBody: string;
+    closing: string;
+    credit: string;
+    close: string;
+  }
+> = {
+  es: {
+    eyebrow: "Agradecimientos especiales",
+    title: "Agradecimientos especiales",
+    legacyLabel: "Genaro Quinteros.",
+    fatherQuote:
+      "Cuando necesites respuesta para tu vida, primero busca aquí y encontrarás todas las respuestas. En este libro Santo encontrarás la vida y con él el verdadero propósito para tu vida. Este es mi mejor legado para ti. Con amor, tu padre.",
+    thanksLabel: "Agradecimientos",
+    thanksBody:
+      "Él me enseñó a volver a este libro antes de buscar en cualquier otro lado, a sostener lo que creo y a hacer las cosas bien y terminar lo que empiezo. Esta app te la dedidco a ti y a todas las personas que me ayudaron a arreglarla com Gabriel Y., Migue M. Marion M. y muchos mas.",
+    closing: "Con Gratitud Agustín Q. (Piru) — Desarrollador.",
+    credit: "MERS",
+    close: "Cerrar",
+  },
+  en: {
+    eyebrow: "Special thanks",
+    title: "Special thanks",
+    legacyLabel: "Genaro Quinteros.",
+    fatherQuote:
+      "When you need an answer for your life, look here first and you will find all the answers. In this Holy Book you will find life and with it the true purpose for your life. This is my greatest legacy to you. With love, your father.",
+    thanksLabel: "Thanks",
+    thanksBody:
+      "He taught me to return to this book before looking anywhere else, to stand by what I believe, and to do things well and finish what I start. I dedicate this app to you and to everyone who helped me fix it, such as Gabriel Y., Migue M., Marion M., and many others.",
+    closing: "With gratitude, Agustín Q. (Piru) — Developer.",
+    credit: "MERS",
+    close: "Close",
+  },
+  pt: {
+    eyebrow: "Agradecimentos especiais",
+    title: "Agradecimentos especiais",
+    legacyLabel: "Genaro Quinteros.",
+    fatherQuote:
+      "Quando você precisar de resposta para a sua vida, procure aqui primeiro e encontrará todas as respostas. Neste Livro Santo você encontrará a vida e com ele o verdadeiro propósito para a sua vida. Este é o meu melhor legado para você. Com amor, seu pai.",
+    thanksLabel: "Agradecimentos",
+    thanksBody:
+      "Ele me ensinou a voltar a este livro antes de procurar em qualquer outro lugar, a sustentar o que creio e a fazer as coisas bem e terminar o que começo. Dedico este app a você e a todas as pessoas que me ajudaram a consertá-lo, como Gabriel Y., Migue M., Marion M. e muitos outros.",
+    closing: "Com gratidão, Agustín Q. (Piru) — Desenvolvedor.",
+    credit: "MERS",
+    close: "Fechar",
+  },
+  fr: {
+    eyebrow: "Remerciements spéciaux",
+    title: "Remerciements spéciaux",
+    legacyLabel: "Genaro Quinteros.",
+    fatherQuote:
+      "Quand tu as besoin d’une réponse pour ta vie, cherche d’abord ici et tu trouveras toutes les réponses. Dans ce Livre saint tu trouveras la vie et avec lui le véritable sens de ta vie. C’est mon meilleur héritage pour toi. Avec amour, ton père.",
+    thanksLabel: "Remerciements",
+    thanksBody:
+      "Il m’a appris à revenir à ce livre avant de chercher ailleurs, à tenir ce que je crois, à bien faire les choses et à finir ce que je commence. Je te dédie cette application ainsi qu’à toutes les personnes qui m’ont aidé à la réparer, comme Gabriel Y., Migue M., Marion M. et bien d’autres.",
+    closing: "Avec gratitude, Agustín Q. (Piru) — Développeur.",
+    credit: "MERS",
+    close: "Fermer",
+  },
+};
+
+function BroadcastPhoto({ uri }: { uri: string }) {
+  const [resolvedUri, setResolvedUri] = useState(uri);
+
+  useEffect(() => {
+    let active = true;
+    setResolvedUri(uri);
+    if (uri.startsWith("http://") || uri.startsWith("https://")) {
+      void getCachedBroadcastImage(uri).then((cached) => {
+        if (active && cached) setResolvedUri(cached);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [uri]);
+
+  return (
+    <Image
+      source={{ uri: resolvedUri }}
+      style={styles.broadcastImage}
+      resizeMode="cover"
+    />
+  );
+}
+
 export default function HomeScreen() {
   const {
     theme,
@@ -205,10 +299,39 @@ export default function HomeScreen() {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [directionsOpen, setDirectionsOpen] = useState(false);
   const [langModalOpen, setLangModalOpen] = useState(false);
+  const [easterEggOpen, setEasterEggOpen] = useState(false);
+  const [isHoldingVerse, setIsHoldingVerse] = useState(false);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) {
+        clearTimeout(holdTimerRef.current);
+      }
+    };
+  }, []);
+
+  const startVerseHold = () => {
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    setIsHoldingVerse(true);
+    holdTimerRef.current = setTimeout(() => {
+      setIsHoldingVerse(false);
+      setEasterEggOpen(true);
+    }, 3000);
+  };
+
+  const cancelVerseHold = () => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setIsHoldingVerse(false);
+  };
 
   const liveUi = LIVE_UI_COPY[language];
   const extraScheduleCopy = EXTRA_SCHEDULE_COPY[language];
   const verseStatusCopy = VERSE_STATUS_COPY[language];
+  const eggCopy = EASTER_EGG_COPY[language];
 
   const openUrl = async (url: string) => {
     try {
@@ -908,6 +1031,8 @@ export default function HomeScreen() {
                   {copy.body}
                 </Text>
 
+                {post.imageUrl ? <BroadcastPhoto uri={post.imageUrl} /> : null}
+
                 <View style={styles.broadcastFooterRow}>
                   <View style={styles.inlineLikeWrap}>
                     <ReactionBurst
@@ -1319,217 +1444,234 @@ export default function HomeScreen() {
           </ScrollView>
         </FadeSlideIn>
 
-        {/* 7. Versículo diario */}
+        {/* 7. Versículo diario (mantener presionado 3s abre el Easter Egg) */}
         <FadeSlideIn delay={290}>
-          <GlassCard
-            radius={22}
-            isDark={isDark}
-            gradientColors={theme.verseGradient}
-            borderColor={withAlpha(theme.borderStrong, 0.85)}
-            intensity={36}
-            contentStyle={{ padding: scSpace(16), gap: scSpace(8) }}
+          <Pressable
+            onPressIn={startVerseHold}
+            onPressOut={cancelVerseHold}
+            delayLongPress={3000}
+            style={({ pressed }) => [
+              pressed || isHoldingVerse
+                ? { transform: [{ scale: 0.992 }] }
+                : undefined,
+            ]}
           >
-            <View style={[styles.rowBetween, { flexWrap: "wrap" }]}>
-              <Text
-                style={[
-                  styles.cardEyebrow,
-                  { color: theme.primary, fontSize: scFont(11) },
-                ]}
-              >
-                {t.home.verseEyebrow}
-                {verseVersionLabel
-                  ? ` · ${verseVersionLabel}${verseIsSpanishFallback ? " (ES)" : ""}`
-                  : ""}
-              </Text>
-              <View
-                style={[
-                  styles.themeChip,
-                  { backgroundColor: theme.secondarySoft },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.themeChipText,
-                    { color: theme.secondary, fontSize: scFont(11) },
-                  ]}
-                >
-                  {dailyVerse.themes[language]}
-                </Text>
-              </View>
-            </View>
-
-            <Text
-              style={[
-                styles.verseRef,
-                { color: theme.text, fontSize: scFont(22) },
-              ]}
+            <GlassCard
+              radius={22}
+              isDark={isDark}
+              gradientColors={theme.verseGradient}
+              borderColor={
+                isHoldingVerse
+                  ? withAlpha(theme.primary, 0.9)
+                  : withAlpha(theme.borderStrong, 0.85)
+              }
+              intensity={36}
+              contentStyle={{ padding: scSpace(16), gap: scSpace(8) }}
             >
-              {localizedVerseRef}
-            </Text>
-
-            {localizedVerseText ? (
-              <Text
-                style={[
-                  styles.verseBody,
-                  {
-                    color: theme.textMuted,
-                    fontSize: scFont(13),
-                    lineHeight: Math.round(scFont(19)),
-                  },
-                ]}
-              >
-                {localizedVerseText}
-              </Text>
-            ) : verseLoading ? (
-              <View style={styles.verseLoadingRow}>
-                <ActivityIndicator size="small" color={theme.primary} />
+              <View style={[styles.rowBetween, { flexWrap: "wrap" }]}>
                 <Text
                   style={[
-                    styles.verseBody,
-                    { color: theme.textMuted, fontSize: scFont(13) },
+                    styles.cardEyebrow,
+                    { color: theme.primary, fontSize: scFont(11) },
                   ]}
                 >
-                  {verseStatusCopy.loading}
+                  {t.home.verseEyebrow}
+                  {verseVersionLabel
+                    ? ` · ${verseVersionLabel}${verseIsSpanishFallback ? " (ES)" : ""}`
+                    : ""}
                 </Text>
+                <View
+                  style={[
+                    styles.themeChip,
+                    { backgroundColor: theme.secondarySoft },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.themeChipText,
+                      { color: theme.secondary, fontSize: scFont(11) },
+                    ]}
+                  >
+                    {dailyVerse.themes[language]}
+                  </Text>
+                </View>
               </View>
-            ) : (
-              <View style={styles.verseErrorBox}>
+
+              <Text
+                style={[
+                  styles.verseRef,
+                  { color: theme.text, fontSize: scFont(22) },
+                ]}
+              >
+                {localizedVerseRef}
+              </Text>
+
+              {localizedVerseText ? (
                 <Text
                   style={[
                     styles.verseBody,
                     {
                       color: theme.textMuted,
-                      fontSize: scFont(12.5),
-                      lineHeight: Math.round(scFont(18)),
+                      fontSize: scFont(13),
+                      lineHeight: Math.round(scFont(19)),
                     },
                   ]}
                 >
-                  {verseErrorReason === "parse_failed"
-                    ? verseStatusCopy.parseError(dailyVerse.reference)
-                    : verseErrorReason === "verse_not_found"
-                      ? verseStatusCopy.notFoundError(dailyVerse.reference)
-                      : verseErrorReason === "version_empty"
-                        ? verseStatusCopy.emptyError(dailyVerse.reference)
-                        : verseStatusCopy.networkError}
+                  {localizedVerseText}
                 </Text>
-                <ScalePressable
-                  onPress={retryVerse}
+              ) : verseLoading ? (
+                <View style={styles.verseLoadingRow}>
+                  <ActivityIndicator size="small" color={theme.primary} />
+                  <Text
+                    style={[
+                      styles.verseBody,
+                      { color: theme.textMuted, fontSize: scFont(13) },
+                    ]}
+                  >
+                    {verseStatusCopy.loading}
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.verseErrorBox}>
+                  <Text
+                    style={[
+                      styles.verseBody,
+                      {
+                        color: theme.textMuted,
+                        fontSize: scFont(12.5),
+                        lineHeight: Math.round(scFont(18)),
+                      },
+                    ]}
+                  >
+                    {verseErrorReason === "parse_failed"
+                      ? verseStatusCopy.parseError(dailyVerse.reference)
+                      : verseErrorReason === "verse_not_found"
+                        ? verseStatusCopy.notFoundError(dailyVerse.reference)
+                        : verseErrorReason === "version_empty"
+                          ? verseStatusCopy.emptyError(dailyVerse.reference)
+                          : verseStatusCopy.networkError}
+                  </Text>
+                  <ScalePressable
+                    onPress={retryVerse}
+                    style={[
+                      styles.verseRetryBtn,
+                      {
+                        backgroundColor: glassControlBg,
+                        borderColor: glassControlBorder,
+                      },
+                    ]}
+                  >
+                    <Ionicons
+                      name="refresh-outline"
+                      size={14}
+                      color={theme.gold}
+                    />
+                    <Text
+                      style={{
+                        color: theme.primary,
+                        fontSize: scFont(12),
+                        fontWeight: "700",
+                      }}
+                    >
+                      {verseStatusCopy.retry}
+                    </Text>
+                  </ScalePressable>
+                </View>
+              )}
+
+              <Text
+                style={[
+                  styles.verseReflection,
+                  {
+                    color: theme.textSoft,
+                    fontSize: scFont(14),
+                    lineHeight: Math.round(scFont(20)),
+                  },
+                ]}
+              >
+                {dailyVerse.reflections[language]}
+              </Text>
+
+              <View style={styles.verseActions}>
+                <View
                   style={[
-                    styles.verseRetryBtn,
+                    styles.iconChip,
                     {
-                      backgroundColor: glassControlBg,
-                      borderColor: glassControlBorder,
+                      backgroundColor: verseLiked
+                        ? withAlpha(likeColor, isDark ? 0.18 : 0.1)
+                        : subtlePillBg,
+                      borderColor: verseLiked
+                        ? withAlpha(likeColor, 0.5)
+                        : glassControlBorder,
+                      paddingVertical: scSpace(3),
+                      paddingHorizontal: scSpace(9),
                     },
                   ]}
                 >
-                  <Ionicons
-                    name="refresh-outline"
-                    size={14}
-                    color={theme.gold}
+                  <ReactionBurst
+                    active={verseLiked}
+                    onPress={() =>
+                      requireAuthAlert(toggleVerseLike(dailyVerse.id))
+                    }
+                    activeIcon="heart"
+                    inactiveIcon="heart-outline"
+                    activeColor={likeColor}
+                    inactiveColor={theme.textSoft}
+                    size={Math.round(scFont(15))}
+                    label={verseLiked ? t.home.liked : t.home.like}
+                    labelColor={theme.text}
                   />
+                </View>
+
+                <View
+                  style={[
+                    styles.iconChip,
+                    {
+                      backgroundColor: verseFav
+                        ? withAlpha(theme.primary, isDark ? 0.16 : 0.1)
+                        : subtlePillBg,
+                      borderColor: verseFav
+                        ? withAlpha(theme.primary, isDark ? 0.48 : 0.36)
+                        : glassControlBorder,
+                      paddingVertical: scSpace(3),
+                      paddingHorizontal: scSpace(9),
+                    },
+                  ]}
+                >
+                  <ReactionBurst
+                    active={verseFav}
+                    onPress={() =>
+                      requireAuthAlert(toggleFavoriteVerse(dailyVerse.id))
+                    }
+                    activeIcon="star"
+                    inactiveIcon="star-outline"
+                    activeColor={theme.primary}
+                    inactiveColor={theme.textSoft}
+                    size={Math.round(scFont(15))}
+                    label={verseFav ? t.home.favorite : t.home.pin}
+                    labelColor={theme.text}
+                  />
+                </View>
+
+                <ScalePressable
+                  style={styles.readPassageBtn}
+                  onPress={() =>
+                    openUrl(getRvr1960ReadUrl(dailyVerse.reference))
+                  }
+                >
                   <Text
-                    style={{
-                      color: theme.primary,
-                      fontSize: scFont(12),
-                      fontWeight: "700",
-                    }}
+                    style={[
+                      styles.readPassageText,
+                      { color: theme.primary, fontSize: scFont(13) },
+                    ]}
                   >
-                    {verseStatusCopy.retry}
+                    {t.home.read}
                   </Text>
+                  <Ionicons name="open-outline" size={14} color={theme.gold} />
                 </ScalePressable>
               </View>
-            )}
-
-            <Text
-              style={[
-                styles.verseReflection,
-                {
-                  color: theme.textSoft,
-                  fontSize: scFont(14),
-                  lineHeight: Math.round(scFont(20)),
-                },
-              ]}
-            >
-              {dailyVerse.reflections[language]}
-            </Text>
-
-            <View style={styles.verseActions}>
-              <View
-                style={[
-                  styles.iconChip,
-                  {
-                    backgroundColor: verseLiked
-                      ? withAlpha(likeColor, isDark ? 0.18 : 0.1)
-                      : subtlePillBg,
-                    borderColor: verseLiked
-                      ? withAlpha(likeColor, 0.5)
-                      : glassControlBorder,
-                    paddingVertical: scSpace(3),
-                    paddingHorizontal: scSpace(9),
-                  },
-                ]}
-              >
-                <ReactionBurst
-                  active={verseLiked}
-                  onPress={() =>
-                    requireAuthAlert(toggleVerseLike(dailyVerse.id))
-                  }
-                  activeIcon="heart"
-                  inactiveIcon="heart-outline"
-                  activeColor={likeColor}
-                  inactiveColor={theme.textSoft}
-                  size={Math.round(scFont(15))}
-                  label={verseLiked ? t.home.liked : t.home.like}
-                  labelColor={theme.text}
-                />
-              </View>
-
-              <View
-                style={[
-                  styles.iconChip,
-                  {
-                    backgroundColor: verseFav
-                      ? withAlpha(theme.primary, isDark ? 0.16 : 0.1)
-                      : subtlePillBg,
-                    borderColor: verseFav
-                      ? withAlpha(theme.primary, isDark ? 0.48 : 0.36)
-                      : glassControlBorder,
-                    paddingVertical: scSpace(3),
-                    paddingHorizontal: scSpace(9),
-                  },
-                ]}
-              >
-                <ReactionBurst
-                  active={verseFav}
-                  onPress={() =>
-                    requireAuthAlert(toggleFavoriteVerse(dailyVerse.id))
-                  }
-                  activeIcon="star"
-                  inactiveIcon="star-outline"
-                  activeColor={theme.primary}
-                  inactiveColor={theme.textSoft}
-                  size={Math.round(scFont(15))}
-                  label={verseFav ? t.home.favorite : t.home.pin}
-                  labelColor={theme.text}
-                />
-              </View>
-
-              <ScalePressable
-                style={styles.readPassageBtn}
-                onPress={() => openUrl(getRvr1960ReadUrl(dailyVerse.reference))}
-              >
-                <Text
-                  style={[
-                    styles.readPassageText,
-                    { color: theme.primary, fontSize: scFont(13) },
-                  ]}
-                >
-                  {t.home.read}
-                </Text>
-                <Ionicons name="open-outline" size={14} color={theme.gold} />
-              </ScalePressable>
-            </View>
-          </GlassCard>
+            </GlassCard>
+          </Pressable>
         </FadeSlideIn>
 
         {/* 8. Dirección */}
@@ -1756,6 +1898,139 @@ export default function HomeScreen() {
           </View>
         </FadeSlideIn>
       </ScrollView>
+
+      {/* Easter Egg Modal: Agradecimientos especiales */}
+      <Modal
+        visible={easterEggOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEasterEggOpen(false)}
+      >
+        <Pressable
+          style={[styles.backdrop, { backgroundColor: modalBackdropColor }]}
+          onPress={() => setEasterEggOpen(false)}
+        >
+          <Pressable onPress={() => undefined}>
+            <GlassSheet
+              isDark={isDark}
+              surfaceColor={theme.surface}
+              borderColor={withAlpha(theme.primary, 0.55)}
+              bottomOffset={Math.max(insets.bottom, 16)}
+            >
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ gap: 12 }}
+              >
+                <Text
+                  style={[
+                    styles.cardEyebrow,
+                    { color: theme.primary, fontSize: scFont(11) },
+                  ]}
+                >
+                  {eggCopy.eyebrow}
+                </Text>
+
+                <Text
+                  style={[
+                    styles.sheetTitle,
+                    { color: theme.text, fontSize: scFont(20) },
+                  ]}
+                >
+                  {eggCopy.title}
+                </Text>
+
+                <View
+                  style={[
+                    styles.eggQuoteBox,
+                    {
+                      backgroundColor: glassControlBg,
+                      borderColor: glassControlBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={{
+                      color: theme.textMuted,
+                      fontSize: scFont(11.5),
+                      fontWeight: "700",
+                    }}
+                  >
+                    {eggCopy.legacyLabel}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: scFont(14),
+                      lineHeight: Math.round(scFont(21)),
+                      fontStyle: "italic",
+                    }}
+                  >
+                    {eggCopy.fatherQuote}
+                  </Text>
+                </View>
+
+                <View style={{ gap: 4 }}>
+                  <Text
+                    style={{
+                      color: theme.textSoft,
+                      fontSize: scFont(12),
+                      fontWeight: "800",
+                    }}
+                  >
+                    {eggCopy.thanksLabel}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.text,
+                      fontSize: scFont(13.5),
+                      lineHeight: Math.round(scFont(20)),
+                    }}
+                  >
+                    {eggCopy.thanksBody}
+                  </Text>
+                </View>
+
+                <View style={{ gap: 2, paddingTop: 4 }}>
+                  <Text
+                    style={{
+                      color: theme.textSoft,
+                      fontSize: scFont(13),
+                      fontWeight: "700",
+                    }}
+                  >
+                    {eggCopy.closing}
+                  </Text>
+                  <Text
+                    style={{
+                      color: theme.textMuted,
+                      fontSize: scFont(11.5),
+                    }}
+                  >
+                    {eggCopy.credit}
+                  </Text>
+                </View>
+
+                <ScalePressable
+                  onPress={() => setEasterEggOpen(false)}
+                  style={[
+                    styles.primaryBtn,
+                    { backgroundColor: theme.primary, marginTop: 4 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.primaryBtnText,
+                      { color: theme.primaryText, fontSize: scFont(13.5) },
+                    ]}
+                  >
+                    {eggCopy.close}
+                  </Text>
+                </ScalePressable>
+              </ScrollView>
+            </GlassSheet>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Modal flotante de vidrio: idioma */}
       <Modal
@@ -2220,6 +2495,11 @@ const styles = StyleSheet.create({
   tagText: { fontWeight: "700" },
   broadcastTitle: { fontWeight: "700" },
   bodyText: {},
+  broadcastImage: {
+    width: "100%",
+    aspectRatio: 16 / 9,
+    borderRadius: 12,
+  },
   broadcastFooterRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2355,6 +2635,12 @@ const styles = StyleSheet.create({
   },
   contactActionText: {
     fontWeight: "700",
+  },
+  eggQuoteBox: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    gap: 4,
   },
   backdrop: {
     flex: 1,
